@@ -1,12 +1,37 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ShieldCheck, Lock, Mail, CheckCircle2, XCircle, ArrowRight, Sparkles, KeyRound } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAppStore } from '../../stores/useAppStore.js';
-import { PasswordInput } from '../../components/ui/Primitives.jsx';
+import { PasswordInput, getInitials } from '../../components/ui/Primitives.jsx';
+
+function usePublicPlatformBranding() {
+  const setTheme = useAppStore((s) => s.setTheme);
+  const query = useQuery({
+    queryKey: ['auth', 'branding'],
+    queryFn: () => api.get('/auth/branding'),
+    retry: false,
+    staleTime: 60000
+  });
+
+  const pb = query.data?.platformBranding || null;
+
+  useEffect(() => {
+    if (pb) {
+      document.documentElement.style.setProperty('--brand-primary', pb.primaryColor || '#2563eb');
+      document.documentElement.style.setProperty('--brand-secondary', pb.secondaryColor || '#0f172a');
+      if (pb.defaultTheme && !localStorage.getItem('lms_theme_manual')) {
+        setTheme(pb.defaultTheme, { manual: false });
+      }
+    }
+  }, [pb, setTheme]);
+
+  return pb;
+}
 
 export function LoginPage() {
+  const pb = usePublicPlatformBranding();
   const navigate = useNavigate();
   const setTokens = useAppStore((s) => s.setTokens);
   const addToast = useAppStore((s) => s.addToast);
@@ -51,17 +76,32 @@ export function LoginPage() {
     <div className="min-h-screen relative overflow-hidden flex items-center justify-center p-4 bg-slate-50 dark:bg-slate-950">
       {/* Subtle ambient SaaS mesh gradient */}
       <div className="pointer-events-none fixed inset-0 overflow-hidden">
-        <div className="absolute -top-40 -right-32 w-96 h-96 rounded-full bg-blue-500/10 blur-3xl dark:bg-blue-600/15" />
-        <div className="absolute -bottom-40 -left-32 w-96 h-96 rounded-full bg-indigo-500/10 blur-3xl dark:bg-indigo-600/15" />
+        <div
+          className="absolute -top-40 -right-32 w-96 h-96 rounded-full blur-3xl opacity-15"
+          style={{ backgroundColor: 'var(--brand-primary, #2563eb)' }}
+        />
+        <div
+          className="absolute -bottom-40 -left-32 w-96 h-96 rounded-full blur-3xl opacity-15"
+          style={{ backgroundColor: 'var(--brand-secondary, #4f46e5)' }}
+        />
       </div>
 
       <div className="relative w-full max-w-md space-y-6">
         <div className="text-center">
-          <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white font-extrabold text-xl flex items-center justify-center mx-auto shadow-lg shadow-blue-600/25 ring-4 ring-white dark:ring-slate-900">
-            AL
+          <div
+            className="w-14 h-14 rounded-2xl text-white font-extrabold text-xl flex items-center justify-center mx-auto shadow-lg ring-4 ring-white dark:ring-slate-900"
+            style={{
+              background: 'linear-gradient(135deg, var(--brand-primary, #2563eb), var(--brand-secondary, #4f46e5))'
+            }}
+          >
+            {getInitials(pb?.platformName || 'ZenLearn SaaS', 'ZL')}
           </div>
-          <h1 className="mt-4 text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">AstraLearn Enterprise LMS</h1>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Multi-Tenant SaaS Learning & Workforce Platform</p>
+          <h1 className="mt-4 text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+            {pb?.platformName && pb.platformName !== 'ZenLearn SaaS' ? pb.platformName : 'ZenLearn Enterprise LMS'}
+          </h1>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+            {pb?.tagline && pb.tagline !== 'Platform Control' ? pb.tagline : 'Multi-Tenant SaaS Learning & Workforce Platform'}
+          </p>
         </div>
 
         <form onSubmit={handleSubmit} className="card p-7 space-y-4 backdrop-blur-md bg-white/95 dark:bg-slate-900/95">
@@ -118,7 +158,7 @@ export function LoginPage() {
           </button>
 
           <div className="flex items-center justify-between text-xs pt-1">
-            <Link to="/forgot-password" className="font-medium text-blue-600 dark:text-blue-400 hover:underline">Forgot password?</Link>
+            <Link to="/forgot-password" className="font-medium text-brand hover:underline">Forgot password?</Link>
             <Link to="/accept-invite" className="text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 transition-colors">Have an invite token?</Link>
           </div>
         </form>
@@ -126,7 +166,7 @@ export function LoginPage() {
         {/* Demo Sandbox Accounts Helper */}
         <div className="card p-4 bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm">
           <div className="flex items-center gap-1.5 mb-2.5">
-            <Sparkles className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+            <Sparkles className="w-3.5 h-3.5 text-brand" />
             <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Seeded Demo Accounts (Click to Autofill)
             </p>
@@ -160,6 +200,7 @@ export function LoginPage() {
 }
 
 export function AcceptInvitePage() {
+  usePublicPlatformBranding();
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const addToast = useAppStore((s) => s.addToast);
@@ -183,12 +224,12 @@ export function AcceptInvitePage() {
   return (
     <div className="min-h-screen relative overflow-hidden flex items-center justify-center p-4 bg-slate-50 dark:bg-slate-950">
       <div className="pointer-events-none fixed inset-0 overflow-hidden">
-        <div className="absolute -top-40 -right-32 w-96 h-96 rounded-full bg-blue-500/10 blur-3xl dark:bg-blue-600/15" />
-        <div className="absolute -bottom-40 -left-32 w-96 h-96 rounded-full bg-indigo-500/10 blur-3xl dark:bg-indigo-600/15" />
+        <div className="absolute -top-40 -right-32 w-96 h-96 rounded-full blur-3xl opacity-15" style={{ backgroundColor: 'var(--brand-primary, #2563eb)' }} />
+        <div className="absolute -bottom-40 -left-32 w-96 h-96 rounded-full blur-3xl opacity-15" style={{ backgroundColor: 'var(--brand-secondary, #4f46e5)' }} />
       </div>
       <form onSubmit={handleSubmit} className="relative card p-7 w-full max-w-md space-y-4 backdrop-blur-md bg-white/95 dark:bg-slate-900/95">
         <div className="flex items-center gap-3 pb-2 border-b border-slate-100 dark:border-slate-800">
-          <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-brand-soft text-brand flex items-center justify-center shrink-0">
             <KeyRound className="w-5 h-5" />
           </div>
           <div>
@@ -214,13 +255,14 @@ export function AcceptInvitePage() {
           <PasswordInput icon={Lock} required minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Create a strong password" />
         </div>
         <button className="btn-primary w-full">Activate Membership</button>
-        <Link to="/login" className="block text-center text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline">Back to Sign In</Link>
+        <Link to="/login" className="block text-center text-xs font-medium text-brand hover:underline">Back to Sign In</Link>
       </form>
     </div>
   );
 }
 
 export function ForgotPasswordPage() {
+  usePublicPlatformBranding();
   const [params] = useSearchParams();
   const initialToken = params.get('token') || '';
   const [email, setEmail] = useState('');
@@ -266,8 +308,8 @@ export function ForgotPasswordPage() {
   return (
     <div className="min-h-screen relative overflow-hidden flex items-center justify-center p-4 bg-slate-50 dark:bg-slate-950">
       <div className="pointer-events-none fixed inset-0 overflow-hidden">
-        <div className="absolute -top-40 -right-32 w-96 h-96 rounded-full bg-blue-500/10 blur-3xl dark:bg-blue-600/15" />
-        <div className="absolute -bottom-40 -left-32 w-96 h-96 rounded-full bg-indigo-500/10 blur-3xl dark:bg-indigo-600/15" />
+        <div className="absolute -top-40 -right-32 w-96 h-96 rounded-full blur-3xl opacity-15" style={{ backgroundColor: 'var(--brand-primary, #2563eb)' }} />
+        <div className="absolute -bottom-40 -left-32 w-96 h-96 rounded-full blur-3xl opacity-15" style={{ backgroundColor: 'var(--brand-secondary, #4f46e5)' }} />
       </div>
       <div className="relative card p-7 w-full max-w-md space-y-4 backdrop-blur-md bg-white/95 dark:bg-slate-900/95">
         <div>
@@ -338,7 +380,7 @@ export function ForgotPasswordPage() {
             </button>
           </form>
         )}
-        <Link to="/login" className="block text-center text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline">
+        <Link to="/login" className="block text-center text-xs font-medium text-brand hover:underline">
           Back to Sign In
         </Link>
       </div>
@@ -347,6 +389,7 @@ export function ForgotPasswordPage() {
 }
 
 export function PublicVerifyCertificatePage() {
+  usePublicPlatformBranding();
   const { code } = useParams();
   const query = useQuery({
     queryKey: ['public-verify', code],
@@ -356,7 +399,7 @@ export function PublicVerifyCertificatePage() {
   return (
     <div className="min-h-screen flex items-center justify-center p-4 bg-slate-50 dark:bg-slate-950">
       <div className="card p-8 w-full max-w-lg text-center space-y-4">
-        <ShieldCheck className="w-10 h-10 text-blue-600 mx-auto" />
+        <ShieldCheck className="w-10 h-10 text-brand mx-auto" />
         <h1 className="text-xl font-bold">Credential Verification</h1>
         {query.isLoading ? (
           <p className="text-sm text-slate-500">Verifying credential...</p>

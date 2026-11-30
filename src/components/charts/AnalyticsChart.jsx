@@ -22,7 +22,10 @@ export function BarChartCard({ title, items = [], valueKey = 'value', labelKey =
                 <div className="w-full h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
                   <div
                     className="h-full rounded-full transition-all duration-500"
-                    style={{ width: `${pct}%`, backgroundColor: 'var(--brand-primary, #2563eb)' }}
+                    style={{
+                      width: `${pct}%`,
+                      background: 'linear-gradient(90deg, var(--brand-primary, #2563eb), var(--brand-secondary, #0f172a))'
+                    }}
                   />
                 </div>
               </div>

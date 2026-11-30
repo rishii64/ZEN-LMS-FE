@@ -20,6 +20,7 @@ export function useAuthContext() {
   const accessToken = useAppStore((s) => s.accessToken);
   const activeOrganizationId = useAppStore((s) => s.activeOrganizationId);
   const setActiveOrganizationId = useAppStore((s) => s.setActiveOrganizationId);
+  const setTheme = useAppStore((s) => s.setTheme);
 
   const meQuery = useQuery({
     queryKey: ['auth', 'me', accessToken, activeOrganizationId],
@@ -33,8 +34,9 @@ export function useAuthContext() {
   const entitlements = meQuery.data?.activeContext?.entitlements || {};
   const permissions = meQuery.data?.activeContext?.permissions || {};
   const roles = meQuery.data?.activeContext?.roles || [];
+  const platformBranding = meQuery.data?.platformBranding || null;
 
-  // Apply tenant branding CSS variables & store active org ID
+  // Apply tenant or platform branding CSS variables & store active org ID
   useEffect(() => {
     if (activeOrg) {
       if (!activeOrganizationId && activeOrg.id) {
@@ -42,11 +44,17 @@ export function useAuthContext() {
       }
       document.documentElement.style.setProperty('--brand-primary', activeOrg.primary_color || '#2563eb');
       document.documentElement.style.setProperty('--brand-secondary', activeOrg.secondary_color || '#0f172a');
+      if (activeOrg.default_theme && !localStorage.getItem('lms_theme_manual')) {
+        setTheme(activeOrg.default_theme, { manual: false });
+      }
     } else {
-      document.documentElement.style.setProperty('--brand-primary', '#2563eb');
-      document.documentElement.style.setProperty('--brand-secondary', '#0f172a');
+      document.documentElement.style.setProperty('--brand-primary', platformBranding?.primaryColor || '#2563eb');
+      document.documentElement.style.setProperty('--brand-secondary', platformBranding?.secondaryColor || '#0f172a');
+      if (platformBranding?.defaultTheme && !localStorage.getItem('lms_theme_manual')) {
+        setTheme(platformBranding.defaultTheme, { manual: false });
+      }
     }
-  }, [activeOrg, activeOrganizationId, setActiveOrganizationId]);
+  }, [activeOrg, activeOrganizationId, platformBranding, setActiveOrganizationId, setTheme]);
 
   const terminology = { ...DEFAULT_TERMS, ...(activeOrg?.terminology || {}) };
 
@@ -71,6 +79,7 @@ export function useAuthContext() {
     permissions,
     roles,
     announcements: meQuery.data?.announcements || [],
+    platformBranding,
     terminology,
     hasPermission,
     hasEntitlement

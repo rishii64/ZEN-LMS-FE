@@ -5,7 +5,7 @@ import { api } from '../../api/client.js';
 import { useAuthContext } from '../../hooks/useAuthContext.js';
 import { useAppStore } from '../../stores/useAppStore.js';
 import { DataTable } from '../../components/ui/DataTable.jsx';
-import { KpiCard, LoadingSkeleton, StatusBadge } from '../../components/ui/Primitives.jsx';
+import { KpiCard, LoadingSkeleton, StatusBadge, getInitials } from '../../components/ui/Primitives.jsx';
 
 export function CompliancePage() {
   const qc = useQueryClient();
@@ -247,24 +247,42 @@ export function ProfileSecurityPage() {
       <div className="card p-6 space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-100 dark:border-slate-800">
           <div className="flex items-center gap-4 min-w-0">
-            <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white font-bold text-lg flex items-center justify-center shrink-0 shadow-md shadow-blue-600/20">
-              {(user?.fullName || 'U').slice(0, 2).toUpperCase()}
+            <div
+              className="w-14 h-14 rounded-2xl text-white font-bold text-base flex items-center justify-center shrink-0 shadow-md px-1"
+              style={{ backgroundColor: 'var(--brand-primary, #2563eb)' }}
+            >
+              {getInitials(user?.fullName, 'U')}
             </div>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-lg font-bold text-slate-900 dark:text-white truncate">{user?.fullName}</h2>
                 {user?.isPlatformAdmin && (
-                  <span className="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800">
+                  <span className="px-2 py-0.5 text-[11px] font-semibold rounded-full border badge-brand-secondary">
                     Platform Super Admin
                   </span>
                 )}
                 {activeMembership?.is_org_admin && (
-                  <span className="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-blue-50 text-blue-700 border border-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800">
+                  <span
+                    className="px-2 py-0.5 text-[11px] font-semibold rounded-full border"
+                    style={{
+                      color: 'var(--brand-secondary, #0f172a)',
+                      backgroundColor: 'color-mix(in srgb, var(--brand-secondary, #0f172a) 12%, transparent)',
+                      borderColor: 'color-mix(in srgb, var(--brand-secondary, #0f172a) 28%, transparent)'
+                    }}
+                  >
                     Tenant Admin
                   </span>
                 )}
                 {(roles || []).filter((r) => r.slug !== 'tenant_admin').map((r) => (
-                  <span key={r.id || r.slug} className="px-2 py-0.5 text-[11px] font-medium rounded-full bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                  <span
+                    key={r.id || r.slug}
+                    className="px-2 py-0.5 text-[11px] font-medium rounded-full border"
+                    style={{
+                      color: 'var(--brand-secondary, #0f172a)',
+                      backgroundColor: 'color-mix(in srgb, var(--brand-secondary, #0f172a) 10%, transparent)',
+                      borderColor: 'color-mix(in srgb, var(--brand-secondary, #0f172a) 22%, transparent)'
+                    }}
+                  >
                     {r.name}
                   </span>
                 ))}

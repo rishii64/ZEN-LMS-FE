@@ -1,7 +1,35 @@
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { X, CheckCircle2, AlertTriangle, Info, AlertCircle, Eye, EyeOff } from 'lucide-react';
-import { useAppStore } from '../../stores/useAppStore.js';
+import toast, { Toaster } from 'react-hot-toast';
+import { X, Eye, EyeOff } from 'lucide-react';
+
+export function getInitials(name, fallback = 'U') {
+  const cleaned = String(name || '')
+    .replace(/\([^)]*\)/g, '')
+    .trim();
+  if (!cleaned) return fallback;
+  const words = cleaned.split(/\s+/).filter(Boolean);
+  const letters = words
+    .map((w) => w.replace(/^[^a-zA-Z0-9]+/, '')[0] || w[0])
+    .filter(Boolean)
+    .join('')
+    .toUpperCase();
+  return letters || fallback;
+}
+
+export function showToast({ title, message, type = 'info' }) {
+  const content = (
+    <div className="text-sm leading-snug max-w-xs sm:max-w-sm">
+      {title && <p className="font-semibold text-slate-900 dark:text-white">{title}</p>}
+      {message && <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 break-all">{message}</p>}
+    </div>
+  );
+  const opts = { duration: 4000 };
+  if (type === 'success') return toast.success(content, opts);
+  if (type === 'error') return toast.error(content, opts);
+  if (type === 'warning') return toast(content, { ...opts, icon: '⚠️' });
+  return toast(content, { ...opts, icon: 'ℹ️' });
+}
 
 export function PasswordInput({ icon: Icon, className = '', ...props }) {
   const [visible, setVisible] = useState(false);
@@ -66,7 +94,14 @@ export function KpiCard({ title, value, subtitle, icon: Icon, trend }) {
         {trend && <p className="mt-1.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">{trend}</p>}
       </div>
       {Icon && (
-        <div className="p-2.5 rounded-xl bg-gradient-to-br from-blue-50 to-indigo-50 text-blue-600 ring-1 ring-blue-100 dark:from-blue-950/70 dark:to-indigo-950/60 dark:text-blue-400 dark:ring-blue-900/50 shrink-0 transition-transform duration-200 group-hover:scale-105">
+        <div
+          className="p-2.5 rounded-xl border shrink-0 transition-transform duration-200 group-hover:scale-105"
+          style={{
+            color: 'var(--brand-secondary, #0f172a)',
+            backgroundColor: 'color-mix(in srgb, var(--brand-secondary, #0f172a) 10%, transparent)',
+            borderColor: 'color-mix(in srgb, var(--brand-secondary, #0f172a) 22%, transparent)'
+          }}
+        >
           <Icon className="w-5 h-5" />
         </div>
       )}
@@ -132,34 +167,13 @@ export function LoadingSkeleton({ rows = 4 }) {
 }
 
 export function ToastContainer() {
-  const toasts = useAppStore((s) => s.toasts);
-  const removeToast = useAppStore((s) => s.removeToast);
-  if (toasts.length === 0) return null;
-
-  const icons = {
-    success: CheckCircle2,
-    error: AlertCircle,
-    warning: AlertTriangle,
-    info: Info
-  };
-
   return (
-    <div className="fixed bottom-4 right-4 z-[60] flex flex-col gap-2 max-w-sm w-full">
-      {toasts.map((t) => {
-        const Icon = icons[t.type] || Info;
-        return (
-          <div key={t.id} className="card p-3.5 shadow-lg flex items-start gap-3 border-l-4 border-l-blue-500">
-            <Icon className="w-4 h-4 mt-0.5 shrink-0 text-blue-600 dark:text-blue-400" />
-            <div className="flex-1 text-sm">
-              {t.title && <p className="font-semibold text-slate-900 dark:text-white">{t.title}</p>}
-              <p className="text-slate-600 dark:text-slate-300">{t.message}</p>
-            </div>
-            <button onClick={() => removeToast(t.id)} className="text-slate-400 hover:text-slate-600">
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        );
-      })}
-    </div>
+    <Toaster
+      position="bottom-right"
+      toastOptions={{
+        className:
+          '!bg-white dark:!bg-slate-900 !text-slate-900 dark:!text-white !border !border-slate-200 dark:!border-slate-800 !rounded-xl !shadow-lg !px-4 !py-3'
+      }}
+    />
   );
 }

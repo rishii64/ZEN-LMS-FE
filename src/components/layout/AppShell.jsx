@@ -5,27 +5,30 @@ import { io } from 'socket.io-client';
 import {
   Award, BarChart3, Bell, BookOpen, Building2, CheckSquare, CreditCard,
   Globe, GraduationCap, LayoutDashboard, Layers, LogOut, Megaphone, Menu, Moon,
-  Network, Search, Settings, Shield, ShieldCheck, Sun, UserCheck, Users,
+  Network, Palette, Search, Settings, Shield, ShieldCheck, Sun, UserCheck, Users,
   ClipboardCheck, MessageSquare, ChevronRight, PanelLeftClose, PanelLeftOpen
 } from 'lucide-react';
 import { useAuthContext } from '../../hooks/useAuthContext.js';
 import { useAppStore } from '../../stores/useAppStore.js';
+import { getInitials } from '../ui/Primitives.jsx';
 import { api } from '../../api/client.js';
 
 export function AppShell() {
   const location = useLocation();
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const { user, memberships, activeOrg, activeMembership, terminology, hasPermission, hasEntitlement, announcements } = useAuthContext();
+  const { user, memberships, activeOrg, activeMembership, terminology, hasPermission, hasEntitlement, announcements, platformBranding } = useAuthContext();
   const { accessToken, theme, toggleTheme, sidebarCollapsed, toggleSidebar, clearAuth, setActiveOrganizationId, addToast } = useAppStore();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [globalSearch, setGlobalSearch] = useState('');
   const [liveAnnouncements, setLiveAnnouncements] = useState([]);
   const [seenAnnIds, setSeenAnnIds] = useState(() => new Set());
+  const [dismissedAnnIds, setDismissedAnnIds] = useState(() => new Set());
   const notifRef = useRef(null);
 
   const seenStorageKey = user?.id ? `lms_seen_ann_${user.id}` : null;
+  const dismissedStorageKey = user?.id ? `lms_dismissed_ann_${user.id}` : null;
 
   useEffect(() => {
     if (!seenStorageKey) return;
@@ -34,6 +37,14 @@ export function AppShell() {
       if (Array.isArray(saved)) setSeenAnnIds(new Set(saved));
     } catch { /* ignore */ }
   }, [seenStorageKey]);
+
+  useEffect(() => {
+    if (!dismissedStorageKey) return;
+    try {
+      const saved = JSON.parse(localStorage.getItem(dismissedStorageKey) || '[]');
+      if (Array.isArray(saved)) setDismissedAnnIds(new Set(saved));
+    } catch { /* ignore */ }
+  }, [dismissedStorageKey]);
 
   const notifQuery = useQuery({
     queryKey: ['notifications', activeOrg?.id],
@@ -76,6 +87,12 @@ export function AppShell() {
       }
     });
 
+    socket.on('platform:announcements_cleared', () => {
+      setLiveAnnouncements([]);
+      qc.invalidateQueries({ queryKey: ['auth', 'me'] });
+      qc.invalidateQueries({ queryKey: ['platform', 'announcements'] });
+    });
+
     return () => {
       socket.disconnect();
     };
@@ -96,12 +113,12 @@ export function AppShell() {
   const mergedAnnouncements = useMemo(() => {
     const map = new Map();
     for (const a of [...liveAnnouncements, ...(announcements || [])]) {
-      if (a?.id && !map.has(a.id)) map.set(a.id, a);
+      if (a?.id && !dismissedAnnIds.has(a.id) && !map.has(a.id)) map.set(a.id, a);
     }
     return Array.from(map.values()).sort(
       (a, b) => new Date(b.published_at || 0).getTime() - new Date(a.published_at || 0).getTime()
     );
-  }, [liveAnnouncements, announcements]);
+  }, [liveAnnouncements, announcements, dismissedAnnIds]);
 
   const userNotifications = notifQuery.data?.data || [];
   const unreadNotifCount = userNotifications.filter((n) => !n.is_read).length;
@@ -122,6 +139,34 @@ export function AppShell() {
     }
   };
 
+  const clearAllNotifications = async () => {
+    const nextDismissed = new Set(dismissedAnnIds);
+    const nextSeen = new Set(seenAnnIds);
+    mergedAnnouncements.forEach((a) => {
+      nextDismissed.add(a.id);
+      nextSeen.add(a.id);
+    });
+    setDismissedAnnIds(nextDismissed);
+    setSeenAnnIds(nextSeen);
+    setLiveAnnouncements([]);
+    if (dismissedStorageKey) {
+      localStorage.setItem(dismissedStorageKey, JSON.stringify(Array.from(nextDismissed)));
+    }
+    if (seenStorageKey) {
+      localStorage.setItem(seenStorageKey, JSON.stringify(Array.from(nextSeen)));
+    }
+    if (activeOrg?.id && userNotifications.length > 0) {
+      await api.delete('/notifications');
+      qc.invalidateQueries({ queryKey: ['notifications'] });
+    }
+    if (user?.isPlatformAdmin) {
+      await api.delete('/platform/announcements');
+      qc.invalidateQueries({ queryKey: ['platform', 'announcements'] });
+      qc.invalidateQueries({ queryKey: ['auth', 'me'] });
+    }
+    addToast({ title: 'Notifications cleared', message: 'All notifications have been cleared.', type: 'info' });
+  };
+
   const navGroups = [];
 
   if (user?.isPlatformAdmin) {
@@ -131,6 +176,7 @@ export function AppShell() {
         { to: '/dashboard', label: 'Platform Overview', icon: LayoutDashboard },
         { to: '/platform/tenants', label: 'Tenants & Onboarding', icon: Building2 },
         { to: '/platform/plans', label: 'Plans & Entitlements', icon: CreditCard },
+        { to: '/platform/branding', label: 'Platform Branding', icon: Palette },
         { to: '/platform/settings', label: 'Global Settings & Audit', icon: Globe }
       ]
     });
@@ -158,7 +204,7 @@ export function AppShell() {
       hasPermission('compliance', 'view') && hasEntitlement('compliance') && { to: '/compliance', label: 'Compliance & Policies', icon: ShieldCheck },
       hasPermission('reports', 'view') && { to: '/reports', label: 'Reports & Analytics', icon: BarChart3 },
       hasPermission('billing', 'view') && { to: '/billing', label: 'Subscription & Billing', icon: CreditCard },
-      hasPermission('organizations', 'view') && { to: '/org-settings', label: 'Branding & Config', icon: Settings }
+      hasPermission('organizations', 'view') && { to: '/org-settings', label: 'Branding & Theme', icon: Palette }
     ].filter(Boolean);
 
     if (adminItems.length) {
@@ -182,6 +228,11 @@ export function AppShell() {
       await api.post('/auth/logout', {});
     } catch { /* ignore */ }
     clearAuth();
+    addToast({
+      title: 'Signed out',
+      message: 'You have been logged out safely.',
+      type: 'success'
+    });
     navigate('/login');
   };
 
@@ -210,13 +261,13 @@ export function AppShell() {
               <Link
                 to="/dashboard"
                 className="flex items-center justify-center group"
-                title={activeOrg?.name || 'AstraLearn SaaS'}
+                title={activeOrg?.name || platformBranding?.platformName || 'ZenLearn SaaS'}
               >
                 <div
                   className="w-9 h-9 rounded-lg flex items-center justify-center text-white font-bold text-sm shrink-0 shadow-sm transition group-hover:scale-105"
                   style={{ backgroundColor: 'var(--brand-primary, #2563eb)' }}
                 >
-                  {(activeOrg?.name || 'AL').slice(0, 2).toUpperCase()}
+                  {getInitials(activeOrg?.name || platformBranding?.platformName, 'ZL')}
                 </div>
               </Link>
             </div>
@@ -227,14 +278,21 @@ export function AppShell() {
                   className="w-8 h-8 rounded-lg flex items-center justify-center text-white font-bold text-sm shrink-0 shadow-sm transition group-hover:scale-105"
                   style={{ backgroundColor: 'var(--brand-primary, #2563eb)' }}
                 >
-                  {(activeOrg?.name || 'AL').slice(0, 2).toUpperCase()}
+                  {getInitials(activeOrg?.name || platformBranding?.platformName, 'ZL')}
                 </div>
                 <div className="truncate">
                   <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                    {activeOrg?.name || 'AstraLearn SaaS'}
+                    {activeOrg?.name || platformBranding?.platformName || 'ZenLearn SaaS'}
                   </p>
-                  <p className="text-[11px] text-slate-500 truncate">
-                    {user?.isPlatformAdmin ? 'Platform Control' : activeMembership?.is_org_admin ? 'Tenant Admin' : 'LMS Workspace'}
+                  <p
+                    className="text-[11px] font-medium truncate"
+                    style={{ color: 'var(--brand-secondary, #64748b)' }}
+                  >
+                    {user?.isPlatformAdmin
+                      ? platformBranding?.tagline || 'Platform Control'
+                      : activeMembership?.is_org_admin
+                        ? 'Tenant Admin'
+                        : 'LMS Workspace'}
                   </p>
                 </div>
               </Link>
@@ -344,22 +402,24 @@ export function AppShell() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {/* Global Search */}
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (globalSearch.trim()) navigate(`/courses?search=${encodeURIComponent(globalSearch.trim())}`);
-              }}
-              className="hidden md:block relative w-60"
-            >
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                value={globalSearch}
-                onChange={(e) => setGlobalSearch(e.target.value)}
-                placeholder={`Search ${terminology.courses.toLowerCase()}...`}
-                className="input-field pl-9 py-1.5 text-xs"
-              />
-            </form>
+            {/* Global Search (tenant workspace only) */}
+            {!user?.isPlatformAdmin && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (globalSearch.trim()) navigate(`/courses?search=${encodeURIComponent(globalSearch.trim())}`);
+                }}
+                className="hidden md:block relative w-60"
+              >
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  value={globalSearch}
+                  onChange={(e) => setGlobalSearch(e.target.value)}
+                  placeholder={`Search ${terminology.courses.toLowerCase()}...`}
+                  className="input-field pl-9 py-1.5 text-xs"
+                />
+              </form>
+            )}
 
             {/* Org Switcher when user has multiple memberships */}
             {memberships.length > 1 && (
@@ -411,15 +471,26 @@ export function AppShell() {
                         </span>
                       )}
                     </div>
-                    {unreadCount > 0 && (
-                      <button
-                        type="button"
-                        onClick={markAllRead}
-                        className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline"
-                      >
-                        Mark all read
-                      </button>
-                    )}
+                    <div className="flex items-center gap-3">
+                      {unreadCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={markAllRead}
+                          className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                        >
+                          Mark all read
+                        </button>
+                      )}
+                      {(userNotifications.length > 0 || mergedAnnouncements.length > 0) && (
+                        <button
+                          type="button"
+                          onClick={clearAllNotifications}
+                          className="text-[11px] font-medium text-rose-600 dark:text-rose-400 hover:underline"
+                        >
+                          Clear all
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <div className="space-y-2 max-h-72 overflow-y-auto pr-0.5">
                     {userNotifications.length === 0 && mergedAnnouncements.length === 0 ? (
@@ -438,11 +509,22 @@ export function AppShell() {
                               }`}
                             >
                               <div className="flex items-center justify-between gap-2 mb-0.5">
-                                <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400">
+                                <span
+                                  className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded"
+                                  style={{
+                                    color: 'var(--brand-secondary, #0f172a)',
+                                    backgroundColor: 'color-mix(in srgb, var(--brand-secondary, #0f172a) 12%, transparent)'
+                                  }}
+                                >
                                   <Megaphone className="w-3 h-3" />
                                   Announcement
                                 </span>
-                                {isUnread && <span className="w-2 h-2 rounded-full bg-blue-600 shrink-0" />}
+                                {isUnread && (
+                                  <span
+                                    className="w-2 h-2 rounded-full shrink-0"
+                                    style={{ backgroundColor: 'var(--brand-secondary, #2563eb)' }}
+                                  />
+                                )}
                               </div>
                               <p className="font-semibold text-slate-900 dark:text-white">{a.title}</p>
                               <p className="text-slate-600 dark:text-slate-300 mt-0.5">{a.body}</p>
@@ -473,14 +555,25 @@ export function AppShell() {
             </div>
 
             {/* Compact Profile Avatar Link (Details shown on dedicated /profile page) */}
-            <Link
-              to="/profile"
-              title={`${user?.fullName || 'Profile'} (${user?.email || user?.phone || ''})`}
-              aria-label="User profile"
-              className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-gradient-to-br from-blue-600 to-indigo-600 text-white text-xs font-bold shadow-sm ring-2 ring-white dark:ring-slate-900 hover:brightness-110 transition shrink-0"
-            >
-              {(user?.fullName || 'U').slice(0, 2).toUpperCase()}
-            </Link>
+            {(() => {
+              const initials = getInitials(user?.fullName, 'U');
+              return (
+                <Link
+                  to="/profile"
+                  title={`${user?.fullName || 'Profile'} (${user?.email || user?.phone || ''})`}
+                  aria-label="User profile"
+                  style={{
+                    backgroundColor: 'var(--brand-primary, #2563eb)',
+                    boxShadow: '0 0 0 2px color-mix(in srgb, var(--brand-secondary, #0f172a) 35%, transparent)'
+                  }}
+                  className={`inline-flex items-center justify-center w-9 h-9 rounded-full text-white font-bold hover:brightness-110 transition shrink-0 ${
+                    initials.length >= 3 ? 'text-[11px] tracking-tight' : 'text-xs'
+                  }`}
+                >
+                  {initials}
+                </Link>
+              );
+            })()}
           </div>
         </header>
 

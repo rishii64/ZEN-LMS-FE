@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { KpiCard, StatusBadge } from '../components/ui/Primitives.jsx';
+import { KpiCard, StatusBadge, getInitials } from '../components/ui/Primitives.jsx';
 import { DataTable } from '../components/ui/DataTable.jsx';
 import { LoginPage } from '../pages/auth/AuthPages.jsx';
 
@@ -56,5 +56,12 @@ describe('Enterprise LMS UI Design System', () => {
     const hideBtn = screen.getByRole('button', { name: 'Hide password' });
     fireEvent.click(hideBtn);
     expect(pwdInput).toHaveAttribute('type', 'password');
+  });
+
+  it('computes first-letter-of-each-word initials accurately', () => {
+    expect(getInitials('Platform Super Admin')).toBe('PSA');
+    expect(getInitials('Alice Vance (Acme Admin)')).toBe('AV');
+    expect(getInitials('Dr. Evelyn Hart (Dean)')).toBe('DEH');
+    expect(getInitials('')).toBe('U');
   });
 });

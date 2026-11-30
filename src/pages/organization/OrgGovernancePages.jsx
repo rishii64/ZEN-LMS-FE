@@ -1,20 +1,27 @@
 import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Shield, Users, Building, CreditCard, Upload } from 'lucide-react';
+import { Plus, Shield, Users, Building, CreditCard, Upload, Palette, RotateCcw } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuthContext } from '../../hooks/useAuthContext.js';
 import { useAppStore } from '../../stores/useAppStore.js';
 import { DataTable } from '../../components/ui/DataTable.jsx';
 import { Modal, StatusBadge, LoadingSkeleton, PasswordInput } from '../../components/ui/Primitives.jsx';
+import { BrandColorField, BrandLivePreview, BrandPresetPicker, ThemeModeSelector } from '../../components/ui/BrandConfigurator.jsx';
+
+const DEFAULT_ORG_BRANDING = {
+  primaryColor: '#2563eb',
+  secondaryColor: '#0f172a',
+  defaultTheme: 'light'
+};
 
 export function OrganizationSettingsPage() {
   const qc = useQueryClient();
   const addToast = useAppStore((s) => s.addToast);
-  const { terminology } = useAuthContext();
+  const theme = useAppStore((s) => s.theme);
+  const setTheme = useAppStore((s) => s.setTheme);
   const q = useQuery({ queryKey: ['org', 'current'], queryFn: () => api.get('/organizations/current') });
 
   const [form, setForm] = useState(null);
-  const [cfForm, setCfForm] = useState({ entityType: 'membership', fieldKey: '', label: '', fieldType: 'text' });
 
   useEffect(() => {
     if (q.data?.organization && !form) {
@@ -22,146 +29,130 @@ export function OrganizationSettingsPage() {
       setForm({
         name: o.name || '',
         industry: o.industry || '',
-        primaryColor: o.primary_color || '#2563eb',
-        secondaryColor: o.secondary_color || '#0f172a',
+        primaryColor: o.primary_color || DEFAULT_ORG_BRANDING.primaryColor,
+        secondaryColor: o.secondary_color || DEFAULT_ORG_BRANDING.secondaryColor,
+        defaultTheme: o.default_theme || o.dashboard_layout?.defaultTheme || theme || DEFAULT_ORG_BRANDING.defaultTheme,
         logoUrl: o.logo_url || '',
         timezone: o.timezone || 'UTC',
-        defaultLanguage: o.default_language || 'en',
-        terminology: {
-          learner: o.terminology?.learner || 'Learner',
-          learners: o.terminology?.learners || 'Learners',
-          instructor: o.terminology?.instructor || 'Instructor',
-          department: o.terminology?.department || 'Department',
-          course: o.terminology?.course || 'Course'
-        }
+        defaultLanguage: o.default_language || 'en'
       });
     }
-  }, [q.data, form]);
+  }, [q.data, theme, form]);
 
   const saveMut = useMutation({
     mutationFn: (payload) => api.patch('/organizations/current', payload),
-    onSuccess: () => {
+    onSuccess: (_res, variables) => {
+      document.documentElement.style.setProperty('--brand-primary', variables.primaryColor);
+      document.documentElement.style.setProperty('--brand-secondary', variables.secondaryColor);
+      setTheme(variables.defaultTheme, { manual: false });
       qc.invalidateQueries({ queryKey: ['org', 'current'] });
       qc.invalidateQueries({ queryKey: ['auth', 'me'] });
-      addToast({ title: 'Settings saved', message: 'Branding and terminology updated.', type: 'success' });
+      addToast({ title: 'Organization branding saved', message: 'Colors, identity, and theme updated for your workspace.', type: 'success' });
     },
     onError: (err) => addToast({ title: 'Update failed', message: err.message, type: 'error' })
-  });
-
-  const cfMut = useMutation({
-    mutationFn: (payload) => api.post('/organizations/custom-fields', payload),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['org', 'current'] });
-      setCfForm({ entityType: 'membership', fieldKey: '', label: '', fieldType: 'text' });
-      addToast({ title: 'Custom field added', message: 'Field available on records.', type: 'success' });
-    }
   });
 
   if (q.isLoading || !form) return <LoadingSkeleton rows={6} />;
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">Organization Branding & Configuration</h1>
-        <p className="text-sm text-slate-500">Customize theme colors, terminology ({terminology.learners}, {terminology.departments}), locale, and custom fields.</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold">Organization Branding & Theme</h1>
+          <p className="text-sm text-slate-500">
+            Configure your organization identity, primary & secondary brand colors, locale, and workspace appearance theme.
+          </p>
+        </div>
+        <button
+          type="button"
+          className="btn-secondary text-xs"
+          onClick={() => {
+            setForm((prev) => ({
+              ...prev,
+              primaryColor: DEFAULT_ORG_BRANDING.primaryColor,
+              secondaryColor: DEFAULT_ORG_BRANDING.secondaryColor,
+              defaultTheme: DEFAULT_ORG_BRANDING.defaultTheme
+            }));
+            setTheme(DEFAULT_ORG_BRANDING.defaultTheme, { manual: false });
+          }}
+        >
+          <RotateCcw className="w-3.5 h-3.5" /> Reset Defaults
+        </button>
       </div>
 
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          saveMut.mutate({
-            ...form,
-            terminology: {
-              ...form.terminology,
-              instructors: `${form.terminology.instructor}s`,
-              departments: `${form.terminology.department}s`,
-              courses: `${form.terminology.course}s`
-            }
-          });
-        }}
-        className="card p-6 space-y-5"
-      >
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-xs font-semibold mb-1">Organization Name</label>
-            <input className="input-field" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold mb-1">Industry</label>
-            <input className="input-field" value={form.industry} onChange={(e) => setForm({ ...form, industry: e.target.value })} />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold mb-1">Primary Brand Color</label>
-            <div className="flex gap-2">
-              <input type="color" className="h-9 w-12 rounded border border-slate-300" value={form.primaryColor} onChange={(e) => setForm({ ...form, primaryColor: e.target.value })} />
-              <input className="input-field" value={form.primaryColor} onChange={(e) => setForm({ ...form, primaryColor: e.target.value })} />
-            </div>
-          </div>
-          <div>
-            <label className="block text-xs font-semibold mb-1">Secondary Brand Color</label>
-            <div className="flex gap-2">
-              <input type="color" className="h-9 w-12 rounded border border-slate-300" value={form.secondaryColor} onChange={(e) => setForm({ ...form, secondaryColor: e.target.value })} />
-              <input className="input-field" value={form.secondaryColor} onChange={(e) => setForm({ ...form, secondaryColor: e.target.value })} />
-            </div>
-          </div>
-          <div>
-            <label className="block text-xs font-semibold mb-1">Timezone</label>
-            <input className="input-field" value={form.timezone} onChange={(e) => setForm({ ...form, timezone: e.target.value })} />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold mb-1">Default Language</label>
-            <input className="input-field" value={form.defaultLanguage} onChange={(e) => setForm({ ...form, defaultLanguage: e.target.value })} />
-          </div>
-        </div>
-
-        <div className="border-t border-slate-200 dark:border-slate-800 pt-4">
-          <h3 className="text-sm font-semibold mb-3">Configurable Sector Terminology</h3>
-          <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-            {Object.entries(form.terminology).map(([k, v]) => (
-              <div key={k}>
-                <label className="block text-xs text-slate-500 capitalize mb-1">{k}</label>
-                <input
-                  className="input-field"
-                  value={v}
-                  onChange={(e) => setForm({ ...form, terminology: { ...form.terminology, [k]: e.target.value } })}
-                />
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div className="flex justify-end">
-          <button type="submit" className="btn-primary" disabled={saveMut.isPending}>
-            {saveMut.isPending ? 'Saving...' : 'Save Organization Settings'}
-          </button>
-        </div>
-      </form>
-
-      <div className="card p-6 space-y-4">
-        <h3 className="text-sm font-semibold">Custom Fields</h3>
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            cfMut.mutate(cfForm);
+            saveMut.mutate(form);
           }}
-          className="grid grid-cols-1 sm:grid-cols-4 gap-3"
+          className="card p-6 space-y-5 lg:col-span-2"
         >
-          <select className="input-field" value={cfForm.entityType} onChange={(e) => setCfForm({ ...cfForm, entityType: e.target.value })}>
-            <option value="membership">Member / Learner</option>
-            <option value="course">Course</option>
-            <option value="department">Department</option>
-          </select>
-          <input className="input-field" required placeholder="field_key" value={cfForm.fieldKey} onChange={(e) => setCfForm({ ...cfForm, fieldKey: e.target.value })} />
-          <input className="input-field" required placeholder="Display Label" value={cfForm.label} onChange={(e) => setCfForm({ ...cfForm, label: e.target.value })} />
-          <button className="btn-primary">Add Field</button>
+          <div className="flex items-center gap-2 text-sm font-semibold">
+            <Palette className="w-4 h-4 text-brand" /> Organization Identity & Palette
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold mb-1">Organization Name</label>
+              <input className="input-field" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Industry</label>
+              <input className="input-field" value={form.industry} onChange={(e) => setForm({ ...form, industry: e.target.value })} />
+            </div>
+
+            <BrandColorField
+              label="Primary Brand Color"
+              value={form.primaryColor}
+              onChange={(primaryColor) => setForm({ ...form, primaryColor })}
+            />
+            <BrandColorField
+              label="Secondary Brand Color"
+              value={form.secondaryColor}
+              onChange={(secondaryColor) => setForm({ ...form, secondaryColor })}
+            />
+
+            <div>
+              <label className="block text-xs font-semibold mb-1">Timezone</label>
+              <input className="input-field" value={form.timezone} onChange={(e) => setForm({ ...form, timezone: e.target.value })} />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Default Language</label>
+              <input className="input-field" value={form.defaultLanguage} onChange={(e) => setForm({ ...form, defaultLanguage: e.target.value })} />
+            </div>
+          </div>
+
+          <BrandPresetPicker
+            onSelect={(preset) =>
+              setForm({ ...form, primaryColor: preset.primaryColor, secondaryColor: preset.secondaryColor })
+            }
+          />
+
+          <ThemeModeSelector
+            label="Workspace Theme Mode"
+            value={form.defaultTheme}
+            onChange={(defaultTheme) => {
+              setForm({ ...form, defaultTheme });
+              setTheme(defaultTheme, { manual: false });
+            }}
+          />
+
+          <div className="pt-2 flex justify-end">
+            <button type="submit" className="btn-primary" disabled={saveMut.isPending}>
+              {saveMut.isPending ? 'Saving...' : 'Save Organization Branding'}
+            </button>
+          </div>
         </form>
-        <div className="flex flex-wrap gap-2">
-          {(q.data?.customFields || []).map((cf) => (
-            <span key={cf.id} className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs">
-              <strong>{cf.label}</strong> ({cf.entity_type} · {cf.field_key})
-            </span>
-          ))}
-        </div>
+
+        <BrandLivePreview
+          name={form.name || 'Organization'}
+          subtitle="Tenant Admin"
+          primaryColor={form.primaryColor}
+          secondaryColor={form.secondaryColor}
+          fallbackInitials="OR"
+          description="Changes apply across your workspace sidebar, navigation accents, KPI icons, role badges, profile badge, and active Light/Dark theme for all members."
+        />
       </div>
     </div>
   );

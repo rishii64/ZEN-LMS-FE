@@ -84,7 +84,7 @@ export function DashboardPage() {
           <div className="card p-5">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-sm font-semibold">Recent Tenant Registrations</h3>
-              <Link to="/platform/tenants" className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline">View all</Link>
+              <Link to="/platform/tenants" className="text-xs font-medium text-brand hover:underline">View all</Link>
             </div>
             <div className="space-y-3">
               {(d?.recentRegistrations || []).length === 0 ? (
@@ -113,7 +113,7 @@ export function DashboardPage() {
               <h2 className="text-base font-bold tracking-tight">Live Tenant Organizations</h2>
               <p className="text-xs text-slate-500">Real-time organization metrics, plan subscriptions, users, courses, and storage.</p>
             </div>
-            <Link to="/platform/tenants" className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline">Manage tenants →</Link>
+            <Link to="/platform/tenants" className="text-xs font-medium text-brand hover:underline">Manage tenants →</Link>
           </div>
           <DataTable
             data={d?.tenants || []}
@@ -227,7 +227,7 @@ export function DashboardPage() {
         <div className="card p-5">
           <div className="flex items-center justify-between mb-3">
             <h3 className="text-sm font-semibold">Recent Platform Audit Activities</h3>
-            <Link to="/platform/settings" className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline">Audit log</Link>
+            <Link to="/platform/settings" className="text-xs font-medium text-brand hover:underline">Audit log</Link>
           </div>
           <div className="space-y-2 text-xs">
             {(d?.recentActivities || []).length === 0 ? (
@@ -236,8 +236,8 @@ export function DashboardPage() {
               (d?.recentActivities || []).map((a) => (
                 <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 py-2 border-b border-slate-100 dark:border-slate-800 last:border-0">
                   <span className="flex items-center gap-2">
-                    <span className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0" />
-                    <span><strong className="text-blue-600 dark:text-blue-400">{a.action}</strong> on {a.resource_type} ({a.organization_name || 'Platform'})</span>
+                    <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: 'var(--brand-primary, #2563eb)' }} />
+                    <span><strong className="text-brand">{a.action}</strong> on {a.resource_type} ({a.organization_name || 'Platform'})</span>
                   </span>
                   <span className="text-slate-500">{a.actor_email || 'system'} · {new Date(a.created_at).toLocaleString()}</span>
                 </div>
@@ -317,7 +317,7 @@ export function DashboardPage() {
             <div className="space-y-2.5 text-xs">
               {td.recentActivities.map((act, idx) => (
                 <div key={idx} className="flex items-center justify-between py-1.5 border-b border-slate-100 dark:border-slate-800 last:border-0">
-                  <span><strong className="text-blue-600 dark:text-blue-400">{act.action}</strong> · {act.resource_type}</span>
+                  <span><strong className="text-brand">{act.action}</strong> · {act.resource_type}</span>
                   <span className="text-slate-500">{act.actor_email || 'system'}</span>
                 </div>
               ))}

@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { showToast } from '../components/ui/Primitives.jsx';
 
 const initialTheme = typeof window !== 'undefined' ? localStorage.getItem('lms_theme') || 'light' : 'light';
 if (typeof document !== 'undefined') {
@@ -17,9 +18,22 @@ export const useAppStore = create((set) => ({
     set((state) => {
       const next = state.theme === 'dark' ? 'light' : 'dark';
       localStorage.setItem('lms_theme', next);
+      localStorage.setItem('lms_theme_manual', '1');
       document.documentElement.classList.toggle('dark', next === 'dark');
       return { theme: next };
     }),
+
+  setTheme: (nextTheme, options = {}) => {
+    const valid = nextTheme === 'dark' ? 'dark' : 'light';
+    localStorage.setItem('lms_theme', valid);
+    if (options.manual === true) {
+      localStorage.setItem('lms_theme_manual', '1');
+    } else if (options.manual === false) {
+      localStorage.removeItem('lms_theme_manual');
+    }
+    document.documentElement.classList.toggle('dark', valid === 'dark');
+    set({ theme: valid });
+  },
 
   toggleSidebar: () => set((state) => ({ sidebarCollapsed: !state.sidebarCollapsed })),
 
@@ -51,13 +65,7 @@ export const useAppStore = create((set) => ({
     set({ accessToken: null, refreshToken: null, activeOrganizationId: null });
   },
 
-  addToast: (toast) => {
-    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    set((state) => ({ toasts: [...state.toasts, { id, type: 'info', ...toast }] }));
-    setTimeout(() => {
-      set((state) => ({ toasts: state.toasts.filter((t) => t.id !== id) }));
-    }, 4500);
-  },
+  addToast: (payload) => showToast(payload),
 
-  removeToast: (id) => set((state) => ({ toasts: state.toasts.filter((t) => t.id !== id) }))
+  removeToast: () => {}
 }));

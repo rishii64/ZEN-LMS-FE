@@ -6,7 +6,7 @@ import { ToastContainer } from './components/ui/Primitives.jsx';
 import { AppShell } from './components/layout/AppShell.jsx';
 import { AcceptInvitePage, ForgotPasswordPage, LoginPage, PublicVerifyCertificatePage } from './pages/auth/AuthPages.jsx';
 import { DashboardPage } from './pages/dashboards/DashboardPage.jsx';
-import { PlatformPlansPage, PlatformSettingsPage, PlatformTenantsPage } from './pages/platform/PlatformPages.jsx';
+import { PlatformBrandingPage, PlatformPlansPage, PlatformSettingsPage, PlatformTenantsPage } from './pages/platform/PlatformPages.jsx';
 import {
   OrganizationSettingsPage,
   OrgStructurePage,
@@ -51,6 +51,7 @@ export function App() {
             {/* Super Admin */}
             <Route path="platform/tenants" element={<PlatformTenantsPage />} />
             <Route path="platform/plans" element={<PlatformPlansPage />} />
+            <Route path="platform/branding" element={<PlatformBrandingPage />} />
             <Route path="platform/settings" element={<PlatformSettingsPage />} />
 
             {/* Tenant Governance */}
