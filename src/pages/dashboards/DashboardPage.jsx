@@ -10,6 +10,7 @@ import { useAuthContext } from '../../hooks/useAuthContext.js';
 import { KpiCard, LoadingSkeleton, StatusBadge } from '../../components/ui/Primitives.jsx';
 import { DataTable } from '../../components/ui/DataTable.jsx';
 import { BarChartCard } from '../../components/charts/AnalyticsChart.jsx';
+import { useI18n } from '../../utils/i18nTimezone.js';
 
 function formatBytes(bytes) {
   const n = Number(bytes) || 0;
@@ -20,6 +21,7 @@ function formatBytes(bytes) {
 
 export function DashboardPage() {
   const { user, activeOrg, activeMembership, terminology, hasPermission } = useAuthContext();
+  const { formatDateTime } = useI18n();
 
   const platformQuery = useQuery({
     queryKey: ['platform', 'dashboard'],
@@ -211,7 +213,7 @@ export function DashboardPage() {
                 label: 'Last Login',
                 render: (r) => (
                   <span className="text-xs text-slate-500">
-                    {r.last_login_at ? new Date(r.last_login_at).toLocaleString() : 'Never'}
+                    {r.last_login_at ? formatDateTime(r.last_login_at) : 'Never'}
                   </span>
                 )
               },
@@ -239,7 +241,7 @@ export function DashboardPage() {
                     <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: 'var(--brand-primary, #2563eb)' }} />
                     <span><strong className="text-brand">{a.action}</strong> on {a.resource_type} ({a.organization_name || 'Platform'})</span>
                   </span>
-                  <span className="text-slate-500">{a.actor_email || 'system'} · {new Date(a.created_at).toLocaleString()}</span>
+                  <span className="text-slate-500">{a.actor_email || 'system'} · {formatDateTime(a.created_at)}</span>
                 </div>
               ))
             )}

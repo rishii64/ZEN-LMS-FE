@@ -21,6 +21,8 @@ export function useAuthContext() {
   const activeOrganizationId = useAppStore((s) => s.activeOrganizationId);
   const setActiveOrganizationId = useAppStore((s) => s.setActiveOrganizationId);
   const setTheme = useAppStore((s) => s.setTheme);
+  const setLanguage = useAppStore((s) => s.setLanguage);
+  const setTimezone = useAppStore((s) => s.setTimezone);
 
   const meQuery = useQuery({
     queryKey: ['auth', 'me', accessToken, activeOrganizationId],
@@ -47,6 +49,12 @@ export function useAuthContext() {
       if (activeOrg.default_theme && !localStorage.getItem('lms_theme_manual')) {
         setTheme(activeOrg.default_theme, { manual: false });
       }
+      if (activeOrg.default_language && !localStorage.getItem('lms_lang_manual')) {
+        setLanguage(activeOrg.default_language, { manual: false });
+      }
+      if (activeOrg.timezone && !localStorage.getItem('lms_tz_manual')) {
+        setTimezone(activeOrg.timezone, { manual: false });
+      }
     } else {
       document.documentElement.style.setProperty('--brand-primary', platformBranding?.primaryColor || '#2563eb');
       document.documentElement.style.setProperty('--brand-secondary', platformBranding?.secondaryColor || '#0f172a');
@@ -54,7 +62,7 @@ export function useAuthContext() {
         setTheme(platformBranding.defaultTheme, { manual: false });
       }
     }
-  }, [activeOrg, activeOrganizationId, platformBranding, setActiveOrganizationId, setTheme]);
+  }, [activeOrg, activeOrganizationId, platformBranding, setActiveOrganizationId, setTheme, setLanguage, setTimezone]);
 
   const terminology = { ...DEFAULT_TERMS, ...(activeOrg?.terminology || {}) };
 

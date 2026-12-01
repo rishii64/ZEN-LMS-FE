@@ -94,19 +94,27 @@ export function ThemeModeSelector({ label = 'Theme Mode', value, onChange }) {
   );
 }
 
-export function BrandLivePreview({ name, subtitle, primaryColor, secondaryColor, fallbackInitials = 'ZL', description }) {
+export function BrandLivePreview({ name, subtitle, logoUrl, primaryColor, secondaryColor, fallbackInitials = 'ZL', description }) {
   return (
     <div className="card p-6 space-y-5 h-fit">
       <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Live Brand Preview</p>
 
       <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-4">
         <div className="flex items-center gap-3">
-          <div
-            className="w-10 h-10 rounded-lg flex items-center justify-center text-white font-bold text-sm shadow-sm shrink-0"
-            style={{ backgroundColor: primaryColor }}
-          >
-            {getInitials(name, fallbackInitials)}
-          </div>
+          {logoUrl ? (
+            <img
+              src={logoUrl}
+              alt={name}
+              className="w-10 h-10 rounded-lg object-cover border border-slate-200 dark:border-slate-700 bg-white shrink-0 shadow-sm"
+            />
+          ) : (
+            <div
+              className="w-10 h-10 rounded-lg flex items-center justify-center text-white font-bold text-sm shadow-sm shrink-0"
+              style={{ backgroundColor: primaryColor }}
+            >
+              {getInitials(name, fallbackInitials)}
+            </div>
+          )}
           <div className="min-w-0">
             <p className="text-sm font-bold text-slate-900 dark:text-white truncate">{name}</p>
             <p className="text-xs font-medium truncate" style={{ color: secondaryColor }}>

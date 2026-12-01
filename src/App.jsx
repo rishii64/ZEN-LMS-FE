@@ -14,7 +14,13 @@ import {
   SubscriptionBillingPage,
   UsersDirectoryPage
 } from './pages/organization/OrgGovernancePages.jsx';
-import { CourseDetailPage, CoursesCatalogPage, EnrollmentsSessionsPage, LearningPathsPage } from './pages/learning/LearningPages.jsx';
+import {
+  CourseDetailPage,
+  CoursesCatalogPage,
+  EnrollmentsSessionsPage,
+  LearningPathsPage,
+  ResourcesLibraryPage
+} from './pages/learning/LearningPages.jsx';
 import { AssessmentsPage } from './pages/assessments/AssessmentsPage.jsx';
 import { CertificatesPage } from './pages/credentials/CertificatesPage.jsx';
 import { CompliancePage, EngagementPage, ProfileSecurityPage, ReportsPage } from './pages/compliance/ComplianceReportsPages.jsx';
@@ -64,6 +70,8 @@ export function App() {
             {/* LMS Core */}
             <Route path="courses" element={<CoursesCatalogPage />} />
             <Route path="courses/:id" element={<CourseDetailPage />} />
+            <Route path="c/:code" element={<CourseDetailPage />} />
+            <Route path="resources" element={<ResourcesLibraryPage />} />
             <Route path="learning-paths" element={<LearningPathsPage />} />
             <Route path="enrollments" element={<EnrollmentsSessionsPage />} />
             <Route path="assessments" element={<AssessmentsPage />} />

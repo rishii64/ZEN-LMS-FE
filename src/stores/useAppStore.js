@@ -2,12 +2,22 @@ import { create } from 'zustand';
 import { showToast } from '../components/ui/Primitives.jsx';
 
 const initialTheme = typeof window !== 'undefined' ? localStorage.getItem('lms_theme') || 'light' : 'light';
+const initialLang = typeof window !== 'undefined' ? localStorage.getItem('lms_language') || 'en' : 'en';
+const initialTimezone =
+  typeof window !== 'undefined'
+    ? localStorage.getItem('lms_timezone') || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+    : 'UTC';
+
 if (typeof document !== 'undefined') {
   document.documentElement.classList.toggle('dark', initialTheme === 'dark');
+  document.documentElement.lang = initialLang;
+  document.documentElement.dir = initialLang === 'ar' ? 'rtl' : 'ltr';
 }
 
 export const useAppStore = create((set) => ({
   theme: initialTheme,
+  language: initialLang,
+  timezone: initialTimezone,
   sidebarCollapsed: false,
   accessToken: typeof window !== 'undefined' ? localStorage.getItem('lms_access_token') : null,
   refreshToken: typeof window !== 'undefined' ? localStorage.getItem('lms_refresh_token') : null,
@@ -33,6 +43,32 @@ export const useAppStore = create((set) => ({
     }
     document.documentElement.classList.toggle('dark', valid === 'dark');
     set({ theme: valid });
+  },
+
+  setLanguage: (nextLang, options = {}) => {
+    const valid = nextLang || 'en';
+    localStorage.setItem('lms_language', valid);
+    if (options.manual === true) {
+      localStorage.setItem('lms_lang_manual', '1');
+    } else if (options.manual === false) {
+      localStorage.removeItem('lms_lang_manual');
+    }
+    if (typeof document !== 'undefined') {
+      document.documentElement.lang = valid;
+      document.documentElement.dir = valid === 'ar' ? 'rtl' : 'ltr';
+    }
+    set({ language: valid });
+  },
+
+  setTimezone: (nextTz, options = {}) => {
+    const valid = nextTz || 'UTC';
+    localStorage.setItem('lms_timezone', valid);
+    if (options.manual === true) {
+      localStorage.setItem('lms_tz_manual', '1');
+    } else if (options.manual === false) {
+      localStorage.removeItem('lms_tz_manual');
+    }
+    set({ timezone: valid });
   },
 
   toggleSidebar: () => set((state) => ({ sidebarCollapsed: !state.sidebarCollapsed })),

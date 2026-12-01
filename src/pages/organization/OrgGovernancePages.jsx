@@ -1,12 +1,21 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Shield, Users, Building, CreditCard, Upload, Palette, RotateCcw } from 'lucide-react';
+import {
+  Plus, Shield, Users, Building, CreditCard, Upload, Palette, RotateCcw,
+  Globe, MapPin, Layers, CheckCircle2, Copy, Trash2, Clock, UserPlus, HardDrive
+} from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuthContext } from '../../hooks/useAuthContext.js';
 import { useAppStore } from '../../stores/useAppStore.js';
 import { DataTable } from '../../components/ui/DataTable.jsx';
 import { Modal, StatusBadge, LoadingSkeleton, PasswordInput } from '../../components/ui/Primitives.jsx';
 import { BrandColorField, BrandLivePreview, BrandPresetPicker, ThemeModeSelector } from '../../components/ui/BrandConfigurator.jsx';
+import {
+  LANGUAGE_OPTIONS,
+  getTimezoneOptionsWithOffsets,
+  formatInTimezone,
+  useI18n
+} from '../../utils/i18nTimezone.js';
 
 const DEFAULT_ORG_BRANDING = {
   primaryColor: '#2563eb',
@@ -19,9 +28,15 @@ export function OrganizationSettingsPage() {
   const addToast = useAppStore((s) => s.addToast);
   const theme = useAppStore((s) => s.theme);
   const setTheme = useAppStore((s) => s.setTheme);
+  const { setLanguage, setTimezone, t } = useI18n();
+
   const q = useQuery({ queryKey: ['org', 'current'], queryFn: () => api.get('/organizations/current') });
+  const domainsQuery = useQuery({ queryKey: ['org', 'domains'], queryFn: () => api.get('/organizations/domains') });
 
   const [form, setForm] = useState(null);
+  const [newDomain, setNewDomain] = useState('');
+  const [previewSampleUtc, setPreviewSampleUtc] = useState(() => new Date().toISOString().slice(0, 16));
+  const [logoUploading, setLogoUploading] = useState(false);
 
   useEffect(() => {
     if (q.data?.organization && !form) {
@@ -39,28 +54,71 @@ export function OrganizationSettingsPage() {
     }
   }, [q.data, theme, form]);
 
+  const tzOptions = useMemo(() => getTimezoneOptionsWithOffsets(form?.timezone), [form?.timezone]);
+
   const saveMut = useMutation({
     mutationFn: (payload) => api.patch('/organizations/current', payload),
     onSuccess: (_res, variables) => {
       document.documentElement.style.setProperty('--brand-primary', variables.primaryColor);
       document.documentElement.style.setProperty('--brand-secondary', variables.secondaryColor);
       setTheme(variables.defaultTheme, { manual: false });
+      setLanguage(variables.defaultLanguage, { manual: false });
+      setTimezone(variables.timezone, { manual: false });
       qc.invalidateQueries({ queryKey: ['org', 'current'] });
       qc.invalidateQueries({ queryKey: ['auth', 'me'] });
-      addToast({ title: 'Organization branding saved', message: 'Colors, identity, and theme updated for your workspace.', type: 'success' });
+      addToast({ title: 'Organization branding saved', message: 'Logo, colors, timezone, language, and theme updated.', type: 'success' });
     },
     onError: (err) => addToast({ title: 'Update failed', message: err.message, type: 'error' })
   });
 
+  const addDomainMut = useMutation({
+    mutationFn: (domain) => api.post('/organizations/domains', { domain }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['org', 'domains'] });
+      setNewDomain('');
+      addToast({ title: 'Domain added', message: 'Verify ownership via DNS TXT token below.', type: 'success' });
+    },
+    onError: (err) => addToast({ title: 'Domain failed', message: err.message, type: 'error' })
+  });
+
+  const verifyDomainMut = useMutation({
+    mutationFn: (id) => api.post(`/organizations/domains/${id}/verify`, {}),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['org', 'domains'] });
+      addToast({ title: 'Domain verified', message: 'Custom domain is now active for host routing.', type: 'success' });
+    },
+    onError: (err) => addToast({ title: 'Verify failed', message: err.message, type: 'error' })
+  });
+
+  const deleteDomainMut = useMutation({
+    mutationFn: (id) => api.delete(`/organizations/domains/${id}`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['org', 'domains'] });
+      addToast({ title: 'Domain removed', message: 'Custom domain deleted.', type: 'info' });
+    }
+  });
+
+  const copyToken = async (value) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      addToast({ title: 'Copied', message: 'Verification token copied.', type: 'success' });
+    } catch {
+      addToast({ title: 'Token', message: value, type: 'info' });
+    }
+  };
+
   if (q.isLoading || !form) return <LoadingSkeleton rows={6} />;
+
+  const browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  const sampleDate = previewSampleUtc ? new Date(`${previewSampleUtc}:00Z`) : new Date();
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold">Organization Branding & Theme</h1>
+          <h1 className="text-2xl font-bold">{t('orgBrandingTitle', 'Organization Branding & Localization')}</h1>
           <p className="text-sm text-slate-500">
-            Configure your organization identity, primary & secondary brand colors, locale, and workspace appearance theme.
+            {t('orgBrandingSubtitle', 'Configure logo, brand colors, custom domains, timezone conversion, and workspace language.')}
           </p>
         </div>
         <button
@@ -76,7 +134,7 @@ export function OrganizationSettingsPage() {
             setTheme(DEFAULT_ORG_BRANDING.defaultTheme, { manual: false });
           }}
         >
-          <RotateCcw className="w-3.5 h-3.5" /> Reset Defaults
+          <RotateCcw className="w-3.5 h-3.5" /> {t('resetDefaults', 'Reset Defaults')}
         </button>
       </div>
 
@@ -84,12 +142,12 @@ export function OrganizationSettingsPage() {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            saveMut.mutate(form);
+            saveMut.mutate({ ...form, logoUrl: form.logoUrl || null });
           }}
           className="card p-6 space-y-5 lg:col-span-2"
         >
           <div className="flex items-center gap-2 text-sm font-semibold">
-            <Palette className="w-4 h-4 text-brand" /> Organization Identity & Palette
+            <Palette className="w-4 h-4 text-brand" /> Organization Identity, Palette & Localization
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -100,6 +158,71 @@ export function OrganizationSettingsPage() {
             <div>
               <label className="block text-xs font-semibold mb-1">Industry</label>
               <input className="input-field" value={form.industry} onChange={(e) => setForm({ ...form, industry: e.target.value })} />
+            </div>
+
+            {/* Tenant Logo Upload (Local/S3 Storage + Short URL) */}
+            <div className="md:col-span-2">
+              <label className="block text-xs font-semibold mb-1">Organization Logo (Saved to Storage with Short Link)</label>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  className="input-field flex-1 min-w-[200px] font-mono text-xs"
+                  placeholder="/api/v1/s/abc12345 or https://example.com/logo.png"
+                  value={form.logoUrl}
+                  onChange={(e) => setForm({ ...form, logoUrl: e.target.value })}
+                />
+                <label className="btn-secondary cursor-pointer shrink-0 text-xs py-2.5">
+                  <Upload className="w-3.5 h-3.5" /> {logoUploading ? 'Uploading...' : 'Upload Logo'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    disabled={logoUploading}
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      setLogoUploading(true);
+                      try {
+                        const fd = new FormData();
+                        fd.append('file', file);
+                        const res = await api.post('/organizations/current/logo', fd);
+                        const shortUrl = res.logoUrl || res.data?.shortUrl || '';
+                        setForm((prev) => ({ ...prev, logoUrl: shortUrl }));
+                        qc.invalidateQueries({ queryKey: ['org', 'current'] });
+                        qc.invalidateQueries({ queryKey: ['auth', 'me'] });
+                        addToast({
+                          title: 'Logo uploaded',
+                          message: `Stored locally with short link ${shortUrl}`,
+                          type: 'success'
+                        });
+                      } catch (err) {
+                        addToast({ title: 'Logo upload failed', message: err.message, type: 'error' });
+                      } finally {
+                        setLogoUploading(false);
+                        e.target.value = '';
+                      }
+                    }}
+                  />
+                </label>
+                {form.logoUrl && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn-secondary text-xs py-2.5"
+                      onClick={() => copyToken(`${window.location.origin}${form.logoUrl.startsWith('/') ? form.logoUrl : ''}` || form.logoUrl)}
+                      title="Copy short image link"
+                    >
+                      <Copy className="w-3.5 h-3.5" /> Copy
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary text-xs text-rose-600 py-2.5"
+                      onClick={() => setForm({ ...form, logoUrl: '' })}
+                    >
+                      Clear
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
 
             <BrandColorField
@@ -114,12 +237,64 @@ export function OrganizationSettingsPage() {
             />
 
             <div>
-              <label className="block text-xs font-semibold mb-1">Timezone</label>
-              <input className="input-field" value={form.timezone} onChange={(e) => setForm({ ...form, timezone: e.target.value })} />
+              <label className="block text-xs font-semibold mb-1">{t('timezoneLabel', 'Timezone')}</label>
+              <select
+                className="input-field"
+                value={form.timezone}
+                onChange={(e) => setForm({ ...form, timezone: e.target.value })}
+              >
+                {tzOptions.map((tz) => (
+                  <option key={tz.value} value={tz.value}>{tz.displayLabel}</option>
+                ))}
+              </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold mb-1">Default Language</label>
-              <input className="input-field" value={form.defaultLanguage} onChange={(e) => setForm({ ...form, defaultLanguage: e.target.value })} />
+              <label className="block text-xs font-semibold mb-1">Default {t('languageLabel', 'Language')}</label>
+              <select
+                className="input-field"
+                value={form.defaultLanguage}
+                onChange={(e) => {
+                  const nextLang = e.target.value;
+                  setForm({ ...form, defaultLanguage: nextLang });
+                  setLanguage(nextLang, { manual: false });
+                }}
+              >
+                {LANGUAGE_OPTIONS.map((l) => (
+                  <option key={l.code} value={l.code}>
+                    {l.label} ({l.nativeLabel})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Live Timezone Conversion Preview */}
+          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                <Clock className="w-3.5 h-3.5 text-brand" /> {t('timezonePreviewTitle', 'Live Timezone Conversion Preview')}
+              </div>
+              <input
+                type="datetime-local"
+                className="input-field py-1 px-2 text-xs w-auto"
+                value={previewSampleUtc}
+                onChange={(e) => setPreviewSampleUtc(e.target.value)}
+                title="Sample UTC Timestamp to Convert"
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700/60">
+                <p className="text-[11px] text-slate-500">{t('localBrowserTime', 'Your Browser Local Time')} ({browserTz})</p>
+                <p className="font-semibold mt-0.5 text-slate-900 dark:text-white">
+                  {formatInTimezone(sampleDate, browserTz, form.defaultLanguage)}
+                </p>
+              </div>
+              <div className="p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700/60">
+                <p className="text-[11px] text-slate-500">{t('workspaceTime', 'Selected Timezone Time')} ({form.timezone})</p>
+                <p className="font-semibold mt-0.5 text-brand">
+                  {formatInTimezone(sampleDate, form.timezone, form.defaultLanguage)}
+                </p>
+              </div>
             </div>
           </div>
 
@@ -140,7 +315,7 @@ export function OrganizationSettingsPage() {
 
           <div className="pt-2 flex justify-end">
             <button type="submit" className="btn-primary" disabled={saveMut.isPending}>
-              {saveMut.isPending ? 'Saving...' : 'Save Organization Branding'}
+              {saveMut.isPending ? 'Saving...' : t('save', 'Save Organization Branding')}
             </button>
           </div>
         </form>
@@ -148,11 +323,89 @@ export function OrganizationSettingsPage() {
         <BrandLivePreview
           name={form.name || 'Organization'}
           subtitle="Tenant Admin"
+          logoUrl={form.logoUrl}
           primaryColor={form.primaryColor}
           secondaryColor={form.secondaryColor}
           fallbackInitials="OR"
-          description="Changes apply across your workspace sidebar, navigation accents, KPI icons, role badges, profile badge, and active Light/Dark theme for all members."
+          description="Changes apply across your workspace logo, sidebar, navigation accents, KPI icons, role badges, profile badge, converted dates, translations, and active Light/Dark theme."
         />
+      </div>
+
+      {/* Custom Domains & Verification */}
+      <div className="card p-6 space-y-4">
+        <div>
+          <h2 className="text-base font-semibold flex items-center gap-2">
+            <Globe className="w-4 h-4 text-brand" /> {t('customDomainsTitle', 'Custom Domains & Host Routing')}
+          </h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Attach custom domains (e.g. <code>learn.yourcompany.com</code>), verify ownership with the TXT token, and enable domain-based tenant resolution.
+          </p>
+        </div>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (newDomain.trim()) addDomainMut.mutate(newDomain.trim());
+          }}
+          className="flex flex-wrap gap-2"
+        >
+          <input
+            className="input-field flex-1 min-w-[240px]"
+            required
+            placeholder="learn.acme-corp.com"
+            value={newDomain}
+            onChange={(e) => setNewDomain(e.target.value)}
+          />
+          <button type="submit" className="btn-primary" disabled={addDomainMut.isPending}>
+            <Plus className="w-4 h-4" /> Add Custom Domain
+          </button>
+        </form>
+
+        <div className="space-y-2">
+          {(domainsQuery.data?.data || []).length === 0 ? (
+            <p className="text-xs text-slate-500 py-2">No custom domains configured yet.</p>
+          ) : (
+            (domainsQuery.data?.data || []).map((dom) => (
+              <div
+                key={dom.id}
+                className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs"
+              >
+                <div className="min-w-0 space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-sm text-slate-900 dark:text-white">{dom.domain}</span>
+                    <StatusBadge status={dom.is_verified ? 'active' : 'pending_approval'} />
+                  </div>
+                  <p className="text-slate-500 flex items-center gap-1.5">
+                    DNS TXT Token: <code className="font-mono bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded">{dom.verification_token}</code>
+                    <button type="button" onClick={() => copyToken(dom.verification_token)} className="text-brand hover:underline inline-flex items-center gap-0.5">
+                      <Copy className="w-3 h-3" /> Copy
+                    </button>
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  {!dom.is_verified && (
+                    <button
+                      type="button"
+                      className="btn-secondary text-xs py-1.5 px-3 text-emerald-600"
+                      onClick={() => verifyDomainMut.mutate(dom.id)}
+                      disabled={verifyDomainMut.isPending}
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" /> Verify Domain
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn-secondary text-xs py-1.5 px-2.5 text-rose-600"
+                    onClick={() => deleteDomainMut.mutate(dom.id)}
+                    aria-label={`Delete domain ${dom.domain}`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
       </div>
     </div>
   );
@@ -162,87 +415,504 @@ export function OrgStructurePage() {
   const qc = useQueryClient();
   const addToast = useAppStore((s) => s.addToast);
   const { terminology } = useAuthContext();
-  const q = useQuery({ queryKey: ['org', 'hierarchy'], queryFn: () => api.get('/departments/hierarchy') });
-  const [deptName, setDeptName] = useState('');
-  const [deptCode, setDeptCode] = useState('');
-  const [unitName, setUnitName] = useState('');
-  const [unitType, setUnitType] = useState('branch');
-  const [groupName, setGroupName] = useState('');
+  const { t, timezone } = useI18n();
 
-  const deptMut = useMutation({
-    mutationFn: (p) => api.post('/departments', p),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['org', 'hierarchy'] });
-      setDeptName('');
-      setDeptCode('');
-      addToast({ title: `${terminology.department} created`, message: 'Hierarchy updated.', type: 'success' });
-    }
-  });
+  const q = useQuery({ queryKey: ['org', 'hierarchy'], queryFn: () => api.get('/departments/hierarchy') });
+  const usersQuery = useQuery({ queryKey: ['org', 'users'], queryFn: () => api.get('/users') });
+
+  const [activeTab, setActiveTab] = useState('units');
+  const [unitForm, setUnitForm] = useState({ name: '', unitType: 'subsidiary', code: '', parentUnitId: '' });
+  const [locForm, setLocForm] = useState({ name: '', code: '', orgUnitId: '', address: '', city: '', country: '', timezone: timezone || 'UTC' });
+  const [deptForm, setDeptForm] = useState({ name: '', code: '', parentDepartmentId: '', orgUnitId: '', locationId: '', headMembershipId: '' });
+  const [teamForm, setTeamForm] = useState({ name: '', departmentId: '', leadMembershipId: '', description: '' });
+  const [groupForm, setGroupForm] = useState({ name: '', groupType: 'learning_group', departmentId: '', teamId: '', description: '' });
+  const [groupModal, setGroupModal] = useState(null);
+  const [memberToAdd, setMemberToAdd] = useState('');
+
+  const invalidate = () => qc.invalidateQueries({ queryKey: ['org', 'hierarchy'] });
 
   const unitMut = useMutation({
     mutationFn: (p) => api.post('/departments/units', p),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['org', 'hierarchy'] });
-      setUnitName('');
-      addToast({ title: 'Organizational Unit created', message: 'Structure updated.', type: 'success' });
-    }
+      invalidate();
+      setUnitForm({ name: '', unitType: 'subsidiary', code: '', parentUnitId: '' });
+      addToast({ title: 'Organizational Unit created', message: 'Hierarchy updated.', type: 'success' });
+    },
+    onError: (err) => addToast({ title: 'Error', message: err.message, type: 'error' })
+  });
+
+  const locMut = useMutation({
+    mutationFn: (p) => api.post('/departments/locations', p),
+    onSuccess: () => {
+      invalidate();
+      setLocForm({ name: '', code: '', orgUnitId: '', address: '', city: '', country: '', timezone: timezone || 'UTC' });
+      addToast({ title: 'Location created', message: 'Site added to hierarchy.', type: 'success' });
+    },
+    onError: (err) => addToast({ title: 'Error', message: err.message, type: 'error' })
+  });
+
+  const deptMut = useMutation({
+    mutationFn: (p) => api.post('/departments', p),
+    onSuccess: () => {
+      invalidate();
+      setDeptForm({ name: '', code: '', parentDepartmentId: '', orgUnitId: '', locationId: '', headMembershipId: '' });
+      addToast({ title: `${terminology.department} created`, message: 'Hierarchy updated.', type: 'success' });
+    },
+    onError: (err) => addToast({ title: 'Error', message: err.message, type: 'error' })
+  });
+
+  const teamMut = useMutation({
+    mutationFn: (p) => api.post('/departments/teams', p),
+    onSuccess: () => {
+      invalidate();
+      setTeamForm({ name: '', departmentId: '', leadMembershipId: '', description: '' });
+      addToast({ title: 'Team created', message: 'Team added to department.', type: 'success' });
+    },
+    onError: (err) => addToast({ title: 'Error', message: err.message, type: 'error' })
   });
 
   const groupMut = useMutation({
     mutationFn: (p) => api.post('/departments/groups', p),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['org', 'hierarchy'] });
-      setGroupName('');
+      invalidate();
+      setGroupForm({ name: '', groupType: 'learning_group', departmentId: '', teamId: '', description: '' });
       addToast({ title: 'Group created', message: 'Learning group added.', type: 'success' });
+    },
+    onError: (err) => addToast({ title: 'Error', message: err.message, type: 'error' })
+  });
+
+  const addMemberMut = useMutation({
+    mutationFn: ({ groupId, membershipId }) => api.post(`/departments/groups/${groupId}/members`, { membershipId }),
+    onSuccess: () => {
+      invalidate();
+      setMemberToAdd('');
+      addToast({ title: 'Member added', message: 'Added to group.', type: 'success' });
+    },
+    onError: (err) => addToast({ title: 'Error', message: err.message, type: 'error' })
+  });
+
+  const removeMemberMut = useMutation({
+    mutationFn: ({ groupId, membershipId }) => api.delete(`/departments/groups/${groupId}/members/${membershipId}`),
+    onSuccess: () => {
+      invalidate();
+      addToast({ title: 'Member removed', message: 'Removed from group.', type: 'info' });
     }
   });
 
+  const tzOptions = useMemo(() => getTimezoneOptionsWithOffsets(timezone), [timezone]);
+
   if (q.isLoading) return <LoadingSkeleton rows={5} />;
+
+  const orgUnits = q.data?.orgUnits || [];
+  const locations = q.data?.locations || [];
+  const departments = q.data?.departments || [];
+  const teams = q.data?.teams || [];
+  const groups = q.data?.groups || [];
+  const groupMembers = q.data?.groupMembers || [];
+  const users = usersQuery.data?.data || [];
+
+  const unitMap = new Map(orgUnits.map((u) => [u.id, u]));
+  const locMap = new Map(locations.map((l) => [l.id, l]));
+  const deptMap = new Map(departments.map((d) => [d.id, d]));
+  const userMap = new Map(users.map((u) => [u.membership_id, u]));
+
+  const tabs = [
+    { id: 'units', label: `Org Units (${orgUnits.length})`, icon: Layers },
+    { id: 'locations', label: `Locations (${locations.length})`, icon: MapPin },
+    { id: 'departments', label: `${terminology.departments} (${departments.length})`, icon: Building },
+    { id: 'teams', label: `Teams (${teams.length})`, icon: Users },
+    { id: 'groups', label: `Groups (${groups.length})`, icon: UserPlus }
+  ];
 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold">Organizational Hierarchy & Groups</h1>
-        <p className="text-sm text-slate-500">Manage parent units, campuses/branches, {terminology.departments.toLowerCase()}, and learning groups.</p>
+        <h1 className="text-2xl font-bold">{t('orgHierarchyTitle', 'Organizational Hierarchy & Groups')}</h1>
+        <p className="text-sm text-slate-500">
+          {t('orgHierarchySubtitle', 'Manage subsidiaries, campuses, branches, locations, departments, teams, and learning groups.')}
+        </p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <form onSubmit={(e) => { e.preventDefault(); deptMut.mutate({ name: deptName, code: deptCode }); }} className="card p-4 space-y-3">
-          <h3 className="text-sm font-semibold flex items-center gap-2"><Building className="w-4 h-4 text-blue-600" /> Add {terminology.department}</h3>
-          <input className="input-field" required placeholder={`${terminology.department} name`} value={deptName} onChange={(e) => setDeptName(e.target.value)} />
-          <input className="input-field" placeholder="Code (e.g. ENG)" value={deptCode} onChange={(e) => setDeptCode(e.target.value)} />
-          <button className="btn-primary w-full">Create {terminology.department}</button>
-        </form>
-
-        <form onSubmit={(e) => { e.preventDefault(); unitMut.mutate({ name: unitName, unitType }); }} className="card p-4 space-y-3">
-          <h3 className="text-sm font-semibold">Add Subsidiary / Campus / Branch</h3>
-          <select className="input-field" value={unitType} onChange={(e) => setUnitType(e.target.value)}>
-            <option value="subsidiary">Subsidiary</option>
-            <option value="campus">Campus</option>
-            <option value="branch">Branch</option>
-            <option value="division">Division</option>
-          </select>
-          <input className="input-field" required placeholder="Unit name" value={unitName} onChange={(e) => setUnitName(e.target.value)} />
-          <button className="btn-primary w-full">Create Unit</button>
-        </form>
-
-        <form onSubmit={(e) => { e.preventDefault(); groupMut.mutate({ name: groupName, groupType: 'learning_group' }); }} className="card p-4 space-y-3">
-          <h3 className="text-sm font-semibold">Add Cohort / Learning Group</h3>
-          <input className="input-field" required placeholder="Group name" value={groupName} onChange={(e) => setGroupName(e.target.value)} />
-          <button className="btn-primary w-full">Create Group</button>
-        </form>
+      {/* Hierarchy Section Tabs */}
+      <div className="flex flex-wrap gap-2">
+        {tabs.map((tab) => {
+          const Icon = tab.icon;
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              style={active ? { backgroundColor: 'var(--brand-primary, #2563eb)' } : undefined}
+              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition ${
+                active
+                  ? 'text-white shadow-sm'
+                  : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5" />
+              {tab.label}
+            </button>
+          );
+        })}
       </div>
 
-      <DataTable
-        data={q.data?.departments || []}
-        searchPlaceholder={`Search ${terminology.departments.toLowerCase()}...`}
-        columns={[
-          { key: 'name', label: terminology.department },
-          { key: 'code', label: 'Code' },
-          { key: 'member_count', label: terminology.learners },
-          { key: 'is_active', label: 'Status', render: (r) => <StatusBadge status={r.is_active ? 'active' : 'inactive'} /> }
-        ]}
-      />
+      {activeTab === 'units' && (
+        <div className="space-y-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              unitMut.mutate({ ...unitForm, parentUnitId: unitForm.parentUnitId || null });
+            }}
+            className="card p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end"
+          >
+            <div>
+              <label className="block text-xs font-semibold mb-1">Unit Type</label>
+              <select className="input-field" value={unitForm.unitType} onChange={(e) => setUnitForm({ ...unitForm, unitType: e.target.value })}>
+                <option value="subsidiary">Subsidiary</option>
+                <option value="campus">Campus</option>
+                <option value="branch">Branch</option>
+                <option value="division">Division</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Unit Name</label>
+              <input className="input-field" required placeholder="North America Campus" value={unitForm.name} onChange={(e) => setUnitForm({ ...unitForm, name: e.target.value })} />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Code</label>
+              <input className="input-field" placeholder="NA-01" value={unitForm.code} onChange={(e) => setUnitForm({ ...unitForm, code: e.target.value })} />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Parent Unit (Optional)</label>
+              <select className="input-field" value={unitForm.parentUnitId} onChange={(e) => setUnitForm({ ...unitForm, parentUnitId: e.target.value })}>
+                <option value="">Root Unit</option>
+                {orgUnits.map((u) => <option key={u.id} value={u.id}>{u.name} ({u.unit_type})</option>)}
+              </select>
+            </div>
+            <button type="submit" disabled={unitMut.isPending} className="btn-primary">Create Unit</button>
+          </form>
+
+          <DataTable
+            data={orgUnits}
+            searchPlaceholder="Search subsidiaries, campuses, branches..."
+            columns={[
+              { key: 'name', label: 'Unit Name' },
+              { key: 'unit_type', label: 'Type', render: (r) => <span className="capitalize badge-brand-secondary px-2 py-0.5 rounded-full text-xs border">{r.unit_type}</span> },
+              { key: 'code', label: 'Code', render: (r) => r.code || '—' },
+              { key: 'parent_unit_id', label: 'Parent Unit', render: (r) => unitMap.get(r.parent_unit_id)?.name || 'Root' },
+              { key: 'is_active', label: 'Status', render: (r) => <StatusBadge status={r.is_active ? 'active' : 'inactive'} /> }
+            ]}
+          />
+        </div>
+      )}
+
+      {activeTab === 'locations' && (
+        <div className="space-y-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              locMut.mutate({ ...locForm, orgUnitId: locForm.orgUnitId || null });
+            }}
+            className="card p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end"
+          >
+            <div>
+              <label className="block text-xs font-semibold mb-1">Location Name</label>
+              <input className="input-field" required placeholder="HQ Building A" value={locForm.name} onChange={(e) => setLocForm({ ...locForm, name: e.target.value })} />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Code</label>
+              <input className="input-field" placeholder="LOC-HQ" value={locForm.code} onChange={(e) => setLocForm({ ...locForm, code: e.target.value })} />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Org Unit (Optional)</label>
+              <select className="input-field" value={locForm.orgUnitId} onChange={(e) => setLocForm({ ...locForm, orgUnitId: e.target.value })}>
+                <option value="">None</option>
+                {orgUnits.map((u) => <option key={u.id} value={u.id}>{u.name} ({u.unit_type})</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Location Timezone</label>
+              <select className="input-field" value={locForm.timezone} onChange={(e) => setLocForm({ ...locForm, timezone: e.target.value })}>
+                {tzOptions.map((tz) => <option key={tz.value} value={tz.value}>{tz.displayLabel}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">City</label>
+              <input className="input-field" placeholder="Bengaluru" value={locForm.city} onChange={(e) => setLocForm({ ...locForm, city: e.target.value })} />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Country</label>
+              <input className="input-field" placeholder="India" value={locForm.country} onChange={(e) => setLocForm({ ...locForm, country: e.target.value })} />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Address</label>
+              <input className="input-field" placeholder="Street address" value={locForm.address} onChange={(e) => setLocForm({ ...locForm, address: e.target.value })} />
+            </div>
+            <button type="submit" disabled={locMut.isPending} className="btn-primary">Create Location</button>
+          </form>
+
+          <DataTable
+            data={locations}
+            searchPlaceholder="Search locations..."
+            columns={[
+              { key: 'name', label: 'Location' },
+              { key: 'code', label: 'Code', render: (r) => r.code || '—' },
+              { key: 'org_unit_id', label: 'Org Unit', render: (r) => unitMap.get(r.org_unit_id)?.name || '—' },
+              { key: 'city', label: 'City / Country', render: (r) => [r.city, r.country].filter(Boolean).join(', ') || '—' },
+              { key: 'timezone', label: 'Timezone' },
+              { key: 'is_active', label: 'Status', render: (r) => <StatusBadge status={r.is_active ? 'active' : 'inactive'} /> }
+            ]}
+          />
+        </div>
+      )}
+
+      {activeTab === 'departments' && (
+        <div className="space-y-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              deptMut.mutate({
+                name: deptForm.name,
+                code: deptForm.code || undefined,
+                parentDepartmentId: deptForm.parentDepartmentId || null,
+                orgUnitId: deptForm.orgUnitId || null,
+                locationId: deptForm.locationId || null,
+                headMembershipId: deptForm.headMembershipId || null
+              });
+            }}
+            className="card p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end"
+          >
+            <div>
+              <label className="block text-xs font-semibold mb-1">{terminology.department} Name</label>
+              <input className="input-field" required placeholder="Engineering" value={deptForm.name} onChange={(e) => setDeptForm({ ...deptForm, name: e.target.value })} />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Code</label>
+              <input className="input-field" placeholder="ENG" value={deptForm.code} onChange={(e) => setDeptForm({ ...deptForm, code: e.target.value })} />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Parent {terminology.department}</label>
+              <select className="input-field" value={deptForm.parentDepartmentId} onChange={(e) => setDeptForm({ ...deptForm, parentDepartmentId: e.target.value })}>
+                <option value="">Top-Level</option>
+                {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Org Unit</label>
+              <select className="input-field" value={deptForm.orgUnitId} onChange={(e) => setDeptForm({ ...deptForm, orgUnitId: e.target.value })}>
+                <option value="">None</option>
+                {orgUnits.map((u) => <option key={u.id} value={u.id}>{u.name} ({u.unit_type})</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Location</label>
+              <select className="input-field" value={deptForm.locationId} onChange={(e) => setDeptForm({ ...deptForm, locationId: e.target.value })}>
+                <option value="">None</option>
+                {locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Department Head</label>
+              <select className="input-field" value={deptForm.headMembershipId} onChange={(e) => setDeptForm({ ...deptForm, headMembershipId: e.target.value })}>
+                <option value="">Unassigned</option>
+                {users.map((u) => <option key={u.membership_id} value={u.membership_id}>{u.full_name}</option>)}
+              </select>
+            </div>
+            <button type="submit" disabled={deptMut.isPending} className="btn-primary lg:col-span-2">Create {terminology.department}</button>
+          </form>
+
+          <DataTable
+            data={departments}
+            searchPlaceholder={`Search ${terminology.departments.toLowerCase()}...`}
+            columns={[
+              { key: 'name', label: terminology.department },
+              { key: 'code', label: 'Code', render: (r) => r.code || '—' },
+              { key: 'parent_department_id', label: 'Parent', render: (r) => deptMap.get(r.parent_department_id)?.name || 'Top-Level' },
+              { key: 'org_unit_id', label: 'Org Unit', render: (r) => unitMap.get(r.org_unit_id)?.name || '—' },
+              { key: 'location_id', label: 'Location', render: (r) => locMap.get(r.location_id)?.name || '—' },
+              { key: 'is_active', label: 'Status', render: (r) => <StatusBadge status={r.is_active ? 'active' : 'inactive'} /> }
+            ]}
+          />
+        </div>
+      )}
+
+      {activeTab === 'teams' && (
+        <div className="space-y-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              teamMut.mutate({
+                name: teamForm.name,
+                departmentId: teamForm.departmentId || null,
+                leadMembershipId: teamForm.leadMembershipId || null,
+                description: teamForm.description || null
+              });
+            }}
+            className="card p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end"
+          >
+            <div>
+              <label className="block text-xs font-semibold mb-1">Team Name</label>
+              <input className="input-field" required placeholder="Platform Security Team" value={teamForm.name} onChange={(e) => setTeamForm({ ...teamForm, name: e.target.value })} />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">{terminology.department}</label>
+              <select className="input-field" value={teamForm.departmentId} onChange={(e) => setTeamForm({ ...teamForm, departmentId: e.target.value })}>
+                <option value="">None</option>
+                {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Team Lead</label>
+              <select className="input-field" value={teamForm.leadMembershipId} onChange={(e) => setTeamForm({ ...teamForm, leadMembershipId: e.target.value })}>
+                <option value="">Unassigned</option>
+                {users.map((u) => <option key={u.membership_id} value={u.membership_id}>{u.full_name}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Description</label>
+              <input className="input-field" placeholder="Team focus..." value={teamForm.description} onChange={(e) => setTeamForm({ ...teamForm, description: e.target.value })} />
+            </div>
+            <button type="submit" disabled={teamMut.isPending} className="btn-primary">Create Team</button>
+          </form>
+
+          <DataTable
+            data={teams}
+            searchPlaceholder="Search teams..."
+            columns={[
+              { key: 'name', label: 'Team' },
+              { key: 'department_id', label: terminology.department, render: (r) => deptMap.get(r.department_id)?.name || '—' },
+              { key: 'lead_membership_id', label: 'Team Lead', render: (r) => userMap.get(r.lead_membership_id)?.full_name || '—' },
+              { key: 'description', label: 'Description', render: (r) => r.description || '—' },
+              { key: 'is_active', label: 'Status', render: (r) => <StatusBadge status={r.is_active ? 'active' : 'inactive'} /> }
+            ]}
+          />
+        </div>
+      )}
+
+      {activeTab === 'groups' && (
+        <div className="space-y-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              groupMut.mutate({
+                name: groupForm.name,
+                groupType: groupForm.groupType,
+                departmentId: groupForm.departmentId || null,
+                teamId: groupForm.teamId || null,
+                description: groupForm.description || null
+              });
+            }}
+            className="card p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end"
+          >
+            <div>
+              <label className="block text-xs font-semibold mb-1">Group Name</label>
+              <input className="input-field" required placeholder="Q4 Onboarding Cohort" value={groupForm.name} onChange={(e) => setGroupForm({ ...groupForm, name: e.target.value })} />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Group Type</label>
+              <select className="input-field" value={groupForm.groupType} onChange={(e) => setGroupForm({ ...groupForm, groupType: e.target.value })}>
+                <option value="learning_group">Learning Group</option>
+                <option value="cohort">Cohort</option>
+                <option value="compliance_group">Compliance Group</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">{terminology.department}</label>
+              <select className="input-field" value={groupForm.departmentId} onChange={(e) => setGroupForm({ ...groupForm, departmentId: e.target.value })}>
+                <option value="">All</option>
+                {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Team</label>
+              <select className="input-field" value={groupForm.teamId} onChange={(e) => setGroupForm({ ...groupForm, teamId: e.target.value })}>
+                <option value="">None</option>
+                {teams.map((tm) => <option key={tm.id} value={tm.id}>{tm.name}</option>)}
+              </select>
+            </div>
+            <button type="submit" disabled={groupMut.isPending} className="btn-primary">Create Group</button>
+          </form>
+
+          <DataTable
+            data={groups}
+            searchPlaceholder="Search groups & cohorts..."
+            columns={[
+              { key: 'name', label: 'Group Name' },
+              { key: 'group_type', label: 'Type', render: (r) => <span className="capitalize">{String(r.group_type).replace(/_/g, ' ')}</span> },
+              {
+                key: 'members',
+                label: 'Members',
+                sortable: false,
+                render: (r) => groupMembers.filter((gm) => gm.group_id === r.id).length
+              },
+              {
+                key: 'actions',
+                label: 'Controls',
+                sortable: false,
+                render: (r) => (
+                  <button type="button" className="btn-secondary text-xs py-1 px-2.5" onClick={() => setGroupModal(r)}>
+                    Manage Members
+                  </button>
+                )
+              }
+            ]}
+          />
+        </div>
+      )}
+
+      <Modal open={Boolean(groupModal)} onClose={() => setGroupModal(null)} title={`Group Members — ${groupModal?.name || ''}`}>
+        {groupModal && (() => {
+          const currentMembers = groupMembers.filter((gm) => gm.group_id === groupModal.id);
+          const currentIds = new Set(currentMembers.map((gm) => gm.membership_id));
+          return (
+            <div className="space-y-4">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (memberToAdd) addMemberMut.mutate({ groupId: groupModal.id, membershipId: memberToAdd });
+                }}
+                className="flex gap-2"
+              >
+                <select className="input-field flex-1" value={memberToAdd} onChange={(e) => setMemberToAdd(e.target.value)}>
+                  <option value="">Select member to add...</option>
+                  {users.filter((u) => !currentIds.has(u.membership_id)).map((u) => (
+                    <option key={u.membership_id} value={u.membership_id}>{u.full_name} ({u.email})</option>
+                  ))}
+                </select>
+                <button type="submit" disabled={!memberToAdd || addMemberMut.isPending} className="btn-primary text-xs">
+                  Add
+                </button>
+              </form>
+
+              <div className="space-y-2 max-h-64 overflow-y-auto">
+                {currentMembers.length === 0 ? (
+                  <p className="text-xs text-slate-500 text-center py-4">No members in this group yet.</p>
+                ) : (
+                  currentMembers.map((gm) => {
+                    const u = userMap.get(gm.membership_id);
+                    return (
+                      <div key={gm.id} className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 text-xs">
+                        <div>
+                          <p className="font-semibold text-slate-900 dark:text-white">{u?.full_name || gm.membership_id}</p>
+                          <p className="text-slate-500">{u?.email || gm.role_in_group}</p>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn-secondary text-xs text-rose-600 py-1 px-2"
+                          onClick={() => removeMemberMut.mutate({ groupId: groupModal.id, membershipId: gm.membership_id })}
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          );
+        })()}
+      </Modal>
     </div>
   );
 }
@@ -320,16 +990,33 @@ export function UsersDirectoryPage() {
       />
 
       <Modal open={openCreate} onClose={() => setOpenCreate(false)} title={`Add ${terminology.learner}`}>
-        <form onSubmit={(e) => { e.preventDefault(); createMut.mutate(form); }} className="space-y-3">
-          <input className="input-field" required placeholder="Full Name" value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} />
-          <input type="email" className="input-field" required placeholder="Email Address" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
-          <PasswordInput required minLength={8} placeholder="Initial Password (min 8 chars)" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
-          <input className="input-field" placeholder="Job Title" value={form.jobTitle} onChange={(e) => setForm({ ...form, jobTitle: e.target.value })} />
-          <select className="input-field" value={form.departmentId} onChange={(e) => setForm({ ...form, departmentId: e.target.value })}>
-            <option value="">No {terminology.department}</option>
-            {(deptsQuery.data?.data || []).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-          </select>
-          <label className="flex items-center gap-2 text-xs">
+        <form onSubmit={(e) => { e.preventDefault(); createMut.mutate(form); }} className="space-y-3.5">
+          <div>
+            <label className="block text-xs font-semibold mb-1">Full Name <span className="text-rose-500">*</span></label>
+            <input className="input-field" required placeholder="e.g. Jordan Lee" value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold mb-1">Email Address <span className="text-rose-500">*</span></label>
+            <input type="email" className="input-field" required placeholder="name@organization.com" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold mb-1">Initial Password (min 8 chars) <span className="text-rose-500">*</span></label>
+            <PasswordInput required minLength={8} placeholder="Enter temporary or initial password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold mb-1">Job Title (Optional)</label>
+              <input className="input-field" placeholder="e.g. Security Analyst" value={form.jobTitle} onChange={(e) => setForm({ ...form, jobTitle: e.target.value })} />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">{terminology.department} (Optional)</label>
+              <select className="input-field" value={form.departmentId} onChange={(e) => setForm({ ...form, departmentId: e.target.value })}>
+                <option value="">No {terminology.department}</option>
+                {(deptsQuery.data?.data || []).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+              </select>
+            </div>
+          </div>
+          <label className="flex items-center gap-2 text-xs font-medium cursor-pointer pt-0.5">
             <input type="checkbox" checked={form.isOrgAdmin} onChange={(e) => setForm({ ...form, isOrgAdmin: e.target.checked })} />
             Grant Tenant Administrator privileges
           </label>
@@ -532,6 +1219,7 @@ export function RolesPermissionsPage() {
 export function SubscriptionBillingPage() {
   const qc = useQueryClient();
   const addToast = useAppStore((s) => s.addToast);
+  const { formatDate } = useI18n();
   const subQuery = useQuery({ queryKey: ['billing', 'sub'], queryFn: () => api.get('/subscriptions/current') });
   const plansQuery = useQuery({ queryKey: ['billing', 'plans'], queryFn: () => api.get('/subscriptions/plans') });
   const invQuery = useQuery({ queryKey: ['billing', 'invoices'], queryFn: () => api.get('/billing/invoices') });
@@ -540,22 +1228,44 @@ export function SubscriptionBillingPage() {
     mutationFn: (p) => api.post('/subscriptions/change-plan', p),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['billing'] });
+      qc.invalidateQueries({ queryKey: ['org'] });
       qc.invalidateQueries({ queryKey: ['auth', 'me'] });
-      addToast({ title: 'Plan updated', message: 'Subscription entitlements updated (user RBAC unchanged).', type: 'success' });
+      addToast({ title: 'Plan updated', message: 'Subscription entitlements and storage quotas updated.', type: 'success' });
     },
     onError: (err) => addToast({ title: 'Error', message: err.message, type: 'error' })
+  });
+
+  const storageMut = useMutation({
+    mutationFn: (storageDriver) => api.patch('/organizations/current', { storageDriver }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['billing'] });
+      qc.invalidateQueries({ queryKey: ['org'] });
+      addToast({ title: 'Storage option updated', message: 'Organization storage backend preference saved.', type: 'success' });
+    },
+    onError: (err) => addToast({ title: 'Storage update failed', message: err.message, type: 'error' })
   });
 
   if (subQuery.isLoading) return <LoadingSkeleton rows={5} />;
   const s = subQuery.data?.subscription;
   const u = subQuery.data?.usage || {};
   const lim = subQuery.data?.entitlements?.limits || {};
+  const storageOpt = lim.storageOptions || { storageTier: 'Standard Local Vault', allowedDrivers: ['local'], defaultDriver: 'local', maxFileSizeMb: 25, cdnEnabled: false, encryption: 'AES-256 Standard' };
+  const activeDriver = lim.storageDriver || storageOpt.defaultDriver || 'local';
+  const maxBytes = Number(lim.maxStorageBytes) || 1;
+  const usedBytes = Number(u.storageBytes) || 0;
+  const storagePct = Math.min(100, Math.round((usedBytes / maxBytes) * 100));
+
+  const driverLabels = {
+    local: 'Local Encrypted Disk Storage',
+    s3: 'Managed Cloud Object Storage (S3 / CDN)',
+    private_onprem: 'Dedicated Private / On-Premise Storage Vault'
+  };
 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold">Subscription, Quotas & Billing</h1>
-        <p className="text-sm text-slate-500">Manage SaaS subscription plan, usage limits, renewals, and invoices.</p>
+        <h1 className="text-2xl font-bold">Subscription, Storage Options & Billing</h1>
+        <p className="text-sm text-slate-500">Manage SaaS subscription plan, plan-specific storage options, usage limits, renewals, and invoices.</p>
       </div>
 
       <div className="card p-6 grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -576,7 +1286,15 @@ export function SubscriptionBillingPage() {
           <p className="text-xs text-slate-500 uppercase font-semibold">Usage vs Plan Limits</p>
           <p>Users: <strong>{u.usersCount}</strong> / {lim.maxUsers}</p>
           <p>Courses: <strong>{u.coursesCount}</strong> / {lim.maxCourses}</p>
-          <p>Storage: <strong>{(u.storageBytes / (1024 * 1024)).toFixed(2)} MB</strong> / {(lim.maxStorageBytes / (1024 * 1024 * 1024)).toFixed(0)} GB</p>
+          <div>
+            <div className="flex justify-between text-xs mb-1">
+              <span>Storage ({(usedBytes / (1024 * 1024)).toFixed(2)} MB)</span>
+              <strong>{(maxBytes / (1024 * 1024 * 1024)).toFixed(0)} GB Max</strong>
+            </div>
+            <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+              <div className="h-full rounded-full transition-all" style={{ width: `${storagePct}%`, backgroundColor: 'var(--brand-primary, #2563eb)' }} />
+            </div>
+          </div>
         </div>
         <div>
           <p className="text-xs text-slate-500 uppercase font-semibold mb-2">Change Subscription Plan</p>
@@ -586,13 +1304,67 @@ export function SubscriptionBillingPage() {
                 key={p.id}
                 disabled={p.id === s?.plan_id || changePlanMut.isPending}
                 onClick={() => changePlanMut.mutate({ planId: p.id, billingCycle: s?.billing_cycle || 'monthly' })}
-                className="btn-secondary w-full justify-between text-xs py-1.5"
+                className="btn-secondary w-full justify-between text-xs py-2"
               >
-                <span>{p.name}</span>
+                <span className="text-left">
+                  <span className="block font-semibold">{p.name}</span>
+                  <span className="text-[10px] text-slate-500">
+                    {(Number(p.max_storage_bytes) / (1024 * 1024 * 1024)).toFixed(0)} GB · {p.storageOptions?.storageTier || 'Standard'}
+                  </span>
+                </span>
                 <span>{p.id === s?.plan_id ? 'Current' : `$${(p.monthly_price_cents / 100).toFixed(0)}/mo`}</span>
               </button>
             ))}
           </div>
+        </div>
+      </div>
+
+      {/* Plan-Based Storage Options Card */}
+      <div className="card p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold flex items-center gap-2">
+              <HardDrive className="w-4 h-4 text-brand" /> Plan Storage Options & Limits
+            </h2>
+            <p className="text-xs text-slate-500">
+              Tier: <strong>{storageOpt.storageTier}</strong> · Max Upload: <strong>{storageOpt.maxFileSizeMb} MB/file</strong> · Encryption: <strong>{storageOpt.encryption}</strong> · CDN: <strong>{storageOpt.cdnEnabled ? 'Included' : 'Not Included'}</strong>
+            </p>
+          </div>
+          <span className="badge-brand px-2.5 py-1 rounded-full text-xs font-medium border">
+            Active: {driverLabels[activeDriver] || activeDriver}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {['local', 's3', 'private_onprem'].map((driverKey) => {
+            const allowed = (storageOpt.allowedDrivers || ['local']).includes(driverKey);
+            const selected = activeDriver === driverKey;
+            return (
+              <button
+                key={driverKey}
+                type="button"
+                disabled={!allowed || storageMut.isPending}
+                onClick={() => storageMut.mutate(driverKey)}
+                style={selected ? { borderColor: 'var(--brand-primary, #2563eb)', backgroundColor: 'color-mix(in srgb, var(--brand-primary, #2563eb) 8%, transparent)' } : undefined}
+                className={`p-4 rounded-xl border text-left transition ${
+                  selected
+                    ? 'shadow-sm'
+                    : allowed
+                      ? 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50'
+                      : 'border-slate-200/70 dark:border-slate-800/70 opacity-50 cursor-not-allowed'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500">{driverKey}</span>
+                  <StatusBadge status={selected ? 'active' : allowed ? 'available' : 'locked'} />
+                </div>
+                <p className="text-sm font-semibold mt-1 text-slate-900 dark:text-white">{driverLabels[driverKey]}</p>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  {allowed ? 'Included in your current subscription tier.' : 'Upgrade subscription plan to unlock this storage backend.'}
+                </p>
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -603,7 +1375,7 @@ export function SubscriptionBillingPage() {
           { key: 'invoice_number', label: 'Invoice #' },
           { key: 'total_cents', label: 'Amount', render: (r) => `$${(r.total_cents / 100).toFixed(2)} ${r.currency}` },
           { key: 'status', label: 'Status', render: (r) => <StatusBadge status={r.status} /> },
-          { key: 'due_date', label: 'Due Date', render: (r) => new Date(r.due_date).toLocaleDateString() }
+          { key: 'due_date', label: 'Due Date', render: (r) => formatDate(r.due_date) }
         ]}
       />
     </div>

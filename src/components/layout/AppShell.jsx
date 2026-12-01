@@ -3,8 +3,8 @@ import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { io } from 'socket.io-client';
 import {
-  Award, BarChart3, Bell, BookOpen, Building2, CheckSquare, CreditCard,
-  Globe, GraduationCap, LayoutDashboard, Layers, LogOut, Megaphone, Menu, Moon,
+  Award, BarChart3, Bell, BookOpen, Building2, CheckSquare, Clock, CreditCard, FolderOpen,
+  Globe, GraduationCap, Languages, LayoutDashboard, Layers, LogOut, Megaphone, Menu, Moon,
   Network, Palette, Search, Settings, Shield, ShieldCheck, Sun, UserCheck, Users,
   ClipboardCheck, MessageSquare, ChevronRight, PanelLeftClose, PanelLeftOpen
 } from 'lucide-react';
@@ -12,6 +12,11 @@ import { useAuthContext } from '../../hooks/useAuthContext.js';
 import { useAppStore } from '../../stores/useAppStore.js';
 import { getInitials } from '../ui/Primitives.jsx';
 import { api } from '../../api/client.js';
+import {
+  LANGUAGE_OPTIONS,
+  getTimezoneOptionsWithOffsets,
+  useI18n
+} from '../../utils/i18nTimezone.js';
 
 export function AppShell() {
   const location = useLocation();
@@ -19,6 +24,8 @@ export function AppShell() {
   const qc = useQueryClient();
   const { user, memberships, activeOrg, activeMembership, terminology, hasPermission, hasEntitlement, announcements, platformBranding } = useAuthContext();
   const { accessToken, theme, toggleTheme, sidebarCollapsed, toggleSidebar, clearAuth, setActiveOrganizationId, addToast } = useAppStore();
+  const { lang, timezone, setLanguage, setTimezone, t, formatDateTime } = useI18n();
+  const tzOptions = useMemo(() => getTimezoneOptionsWithOffsets(timezone), [timezone]);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [globalSearch, setGlobalSearch] = useState('');
@@ -171,44 +178,45 @@ export function AppShell() {
 
   if (user?.isPlatformAdmin) {
     navGroups.push({
-      label: 'Platform Super Admin',
+      label: t('platformSuperAdmin', 'Platform Super Admin'),
       items: [
-        { to: '/dashboard', label: 'Platform Overview', icon: LayoutDashboard },
-        { to: '/platform/tenants', label: 'Tenants & Onboarding', icon: Building2 },
-        { to: '/platform/plans', label: 'Plans & Entitlements', icon: CreditCard },
-        { to: '/platform/branding', label: 'Platform Branding', icon: Palette },
-        { to: '/platform/settings', label: 'Global Settings & Audit', icon: Globe }
+        { to: '/dashboard', label: t('platformOverview', 'Platform Overview'), icon: LayoutDashboard },
+        { to: '/platform/tenants', label: t('tenantsOnboarding', 'Tenants & Onboarding'), icon: Building2 },
+        { to: '/platform/plans', label: t('plansEntitlements', 'Plans & Entitlements'), icon: CreditCard },
+        { to: '/platform/branding', label: t('platformBranding', 'Platform Branding'), icon: Palette },
+        { to: '/platform/settings', label: t('globalSettingsAudit', 'Global Settings & Audit'), icon: Globe }
       ]
     });
   }
 
   if (activeOrg) {
     const learningItems = [
-      !user?.isPlatformAdmin && { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+      !user?.isPlatformAdmin && { to: '/dashboard', label: t('dashboard', 'Dashboard'), icon: LayoutDashboard },
       hasPermission('courses', 'view') && { to: '/courses', label: terminology.courses, icon: BookOpen },
-      hasPermission('learning_paths', 'view') && { to: '/learning-paths', label: 'Learning Paths', icon: Layers },
-      hasPermission('enrollments', 'view') && { to: '/enrollments', label: 'Enrollments & Live', icon: GraduationCap },
-      hasPermission('assessments', 'view') && { to: '/assessments', label: 'Assessments & Grading', icon: ClipboardCheck },
-      hasPermission('certificates', 'view') && hasEntitlement('certificates') && { to: '/certificates', label: 'Certificates & Badges', icon: Award },
-      { to: '/engagement', label: 'Forums & Community', icon: MessageSquare }
+      hasPermission('courses', 'edit') && { to: '/resources', label: t('resourcesLibrary', 'Resources Library'), icon: FolderOpen },
+      hasPermission('learning_paths', 'view') && { to: '/learning-paths', label: t('learningPaths', 'Learning Paths'), icon: Layers },
+      hasPermission('enrollments', 'view') && { to: '/enrollments', label: t('enrollmentsLive', 'Enrollments & Live'), icon: GraduationCap },
+      hasPermission('assessments', 'view') && { to: '/assessments', label: t('assessmentsGrading', 'Assessments & Grading'), icon: ClipboardCheck },
+      hasPermission('certificates', 'view') && hasEntitlement('certificates') && { to: '/certificates', label: t('certificatesBadges', 'Certificates & Badges'), icon: Award },
+      { to: '/engagement', label: t('forumsCommunity', 'Forums & Community'), icon: MessageSquare }
     ].filter(Boolean);
 
     if (learningItems.length) {
-      navGroups.push({ label: 'Learning & Delivery', items: learningItems });
+      navGroups.push({ label: t('learningDelivery', 'Learning & Delivery'), items: learningItems });
     }
 
     const adminItems = [
-      hasPermission('users', 'view') && { to: '/users', label: `${terminology.learners} & Directory`, icon: Users },
-      hasPermission('departments', 'view') && { to: '/org-structure', label: `${terminology.departments} & Hierarchy`, icon: Network },
-      hasPermission('roles', 'view') && { to: '/roles', label: 'Roles & Permissions', icon: Shield },
-      hasPermission('compliance', 'view') && hasEntitlement('compliance') && { to: '/compliance', label: 'Compliance & Policies', icon: ShieldCheck },
-      hasPermission('reports', 'view') && { to: '/reports', label: 'Reports & Analytics', icon: BarChart3 },
-      hasPermission('billing', 'view') && { to: '/billing', label: 'Subscription & Billing', icon: CreditCard },
-      hasPermission('organizations', 'view') && { to: '/org-settings', label: 'Branding & Theme', icon: Palette }
+      hasPermission('users', 'view') && { to: '/users', label: `${terminology.learners} & ${t('directorySuffix', 'Directory')}`, icon: Users },
+      hasPermission('departments', 'view') && { to: '/org-structure', label: `${terminology.departments} & ${t('hierarchySuffix', 'Hierarchy')}`, icon: Network },
+      hasPermission('roles', 'view') && { to: '/roles', label: t('rolesPermissions', 'Roles & Permissions'), icon: Shield },
+      hasPermission('compliance', 'view') && hasEntitlement('compliance') && { to: '/compliance', label: t('compliancePolicies', 'Compliance & Policies'), icon: ShieldCheck },
+      hasPermission('reports', 'view') && { to: '/reports', label: t('reportsAnalytics', 'Reports & Analytics'), icon: BarChart3 },
+      hasPermission('billing', 'view') && { to: '/billing', label: t('subscriptionBilling', 'Subscription & Billing'), icon: CreditCard },
+      hasPermission('organizations', 'view') && { to: '/org-settings', label: t('brandingTheme', 'Branding & Theme'), icon: Palette }
     ].filter(Boolean);
 
     if (adminItems.length) {
-      navGroups.push({ label: 'Organization Governance', items: adminItems });
+      navGroups.push({ label: t('orgGovernance', 'Organization Governance'), items: adminItems });
     }
   }
 
@@ -263,23 +271,39 @@ export function AppShell() {
                 className="flex items-center justify-center group"
                 title={activeOrg?.name || platformBranding?.platformName || 'ZenLearn SaaS'}
               >
-                <div
-                  className="w-9 h-9 rounded-lg flex items-center justify-center text-white font-bold text-sm shrink-0 shadow-sm transition group-hover:scale-105"
-                  style={{ backgroundColor: 'var(--brand-primary, #2563eb)' }}
-                >
-                  {getInitials(activeOrg?.name || platformBranding?.platformName, 'ZL')}
-                </div>
+                {activeOrg?.logo_url ? (
+                  <img
+                    src={activeOrg.logo_url}
+                    alt={activeOrg.name}
+                    className="w-9 h-9 rounded-lg object-cover border border-slate-200 dark:border-slate-700 bg-white shrink-0 shadow-sm transition group-hover:scale-105"
+                  />
+                ) : (
+                  <div
+                    className="w-9 h-9 rounded-lg flex items-center justify-center text-white font-bold text-sm shrink-0 shadow-sm transition group-hover:scale-105"
+                    style={{ backgroundColor: 'var(--brand-primary, #2563eb)' }}
+                  >
+                    {getInitials(activeOrg?.name || platformBranding?.platformName, 'ZL')}
+                  </div>
+                )}
               </Link>
             </div>
           ) : (
             <div className="w-full flex items-center justify-between gap-2 overflow-hidden">
               <Link to="/dashboard" className="flex items-center gap-2.5 overflow-hidden min-w-0 group">
-                <div
-                  className="w-8 h-8 rounded-lg flex items-center justify-center text-white font-bold text-sm shrink-0 shadow-sm transition group-hover:scale-105"
-                  style={{ backgroundColor: 'var(--brand-primary, #2563eb)' }}
-                >
-                  {getInitials(activeOrg?.name || platformBranding?.platformName, 'ZL')}
-                </div>
+                {activeOrg?.logo_url ? (
+                  <img
+                    src={activeOrg.logo_url}
+                    alt={activeOrg.name}
+                    className="w-8 h-8 rounded-lg object-cover border border-slate-200 dark:border-slate-700 bg-white shrink-0 shadow-sm transition group-hover:scale-105"
+                  />
+                ) : (
+                  <div
+                    className="w-8 h-8 rounded-lg flex items-center justify-center text-white font-bold text-sm shrink-0 shadow-sm transition group-hover:scale-105"
+                    style={{ backgroundColor: 'var(--brand-primary, #2563eb)' }}
+                  >
+                    {getInitials(activeOrg?.name || platformBranding?.platformName, 'ZL')}
+                  </div>
+                )}
                 <div className="truncate">
                   <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
                     {activeOrg?.name || platformBranding?.platformName || 'ZenLearn SaaS'}
@@ -346,23 +370,23 @@ export function AppShell() {
         <div className="shrink-0 p-3 border-t border-slate-200 dark:border-slate-800 space-y-1">
           <Link
             to="/profile"
-            title={sidebarCollapsed ? 'Security & Profile' : undefined}
+            title={sidebarCollapsed ? t('securityProfile', 'Security & Profile') : undefined}
             className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 ${
               sidebarCollapsed ? 'justify-center px-2' : ''
             }`}
           >
             <UserCheck className="w-4 h-4 shrink-0" />
-            {!sidebarCollapsed && <span className="truncate">Security & Profile</span>}
+            {!sidebarCollapsed && <span className="truncate">{t('securityProfile', 'Security & Profile')}</span>}
           </Link>
           <button
             onClick={handleLogout}
-            title={sidebarCollapsed ? 'Sign Out' : undefined}
+            title={sidebarCollapsed ? t('signOut', 'Sign Out') : undefined}
             className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 ${
               sidebarCollapsed ? 'justify-center px-2' : ''
             }`}
           >
             <LogOut className="w-4 h-4 shrink-0" />
-            {!sidebarCollapsed && <span>Sign Out</span>}
+            {!sidebarCollapsed && <span>{t('signOut', 'Sign Out')}</span>}
           </button>
         </div>
       </aside>
@@ -409,13 +433,13 @@ export function AppShell() {
                   e.preventDefault();
                   if (globalSearch.trim()) navigate(`/courses?search=${encodeURIComponent(globalSearch.trim())}`);
                 }}
-                className="hidden md:block relative w-60"
+                className="hidden md:block relative w-52 lg:w-60"
               >
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   value={globalSearch}
                   onChange={(e) => setGlobalSearch(e.target.value)}
-                  placeholder={`Search ${terminology.courses.toLowerCase()}...`}
+                  placeholder={`${t('searchPlaceholder', 'Search')} ${terminology.courses.toLowerCase()}...`}
                   className="input-field pl-9 py-1.5 text-xs"
                 />
               </form>
@@ -426,8 +450,8 @@ export function AppShell() {
               <select
                 value={activeOrg?.id || ''}
                 onChange={(e) => handleOrgSwitch(e.target.value)}
-                className="input-field py-1.5 text-xs w-auto max-w-[180px]"
-                aria-label="Switch organization"
+                className="input-field py-1.5 text-xs w-auto max-w-[170px]"
+                aria-label={t('switchOrg', 'Switch organization')}
               >
                 {memberships.map((m) => (
                   <option key={m.organization_id} value={m.organization_id}>
@@ -436,6 +460,44 @@ export function AppShell() {
                 ))}
               </select>
             )}
+
+            {/* Language Selector */}
+            <div className="hidden sm:flex items-center gap-1 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 bg-white dark:bg-slate-900">
+              <Languages className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+              <select
+                value={lang}
+                onChange={(e) => setLanguage(e.target.value, { manual: true })}
+                aria-label={t('languageLabel', 'Language')}
+                title={t('languageLabel', 'Language')}
+                className="bg-transparent text-xs font-medium text-slate-700 dark:text-slate-200 focus:outline-none cursor-pointer"
+              >
+                {LANGUAGE_OPTIONS.map((l) => (
+                  <option key={l.code} value={l.code} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">
+                    {l.code.toUpperCase()} · {l.nativeLabel}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Timezone Selector with live converted time tooltip */}
+            <div
+              className="hidden xl:flex items-center gap-1 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 bg-white dark:bg-slate-900"
+              title={`${t('timezoneLabel', 'Timezone')}: ${formatDateTime(new Date())}`}
+            >
+              <Clock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+              <select
+                value={timezone}
+                onChange={(e) => setTimezone(e.target.value, { manual: true })}
+                aria-label={t('timezoneLabel', 'Timezone')}
+                className="bg-transparent text-xs font-medium text-slate-700 dark:text-slate-200 focus:outline-none max-w-[130px] cursor-pointer"
+              >
+                {tzOptions.map((tz) => (
+                  <option key={tz.value} value={tz.value} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">
+                    {tz.value} ({tz.offset})
+                  </option>
+                ))}
+              </select>
+            </div>
 
             {/* Theme Toggle */}
             <button
@@ -464,7 +526,7 @@ export function AppShell() {
                 <div className="absolute right-0 mt-2 w-[calc(100vw-2rem)] sm:w-96 max-w-sm card shadow-xl p-3.5 z-50">
                   <div className="flex items-center justify-between mb-2.5 pb-2 border-b border-slate-100 dark:border-slate-800">
                     <div className="flex items-center gap-2">
-                      <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Notifications</p>
+                      <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">{t('notifications', 'Notifications')}</p>
                       {unreadCount > 0 && (
                         <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-600 dark:bg-rose-950/60 dark:text-rose-300">
                           {unreadCount} new
@@ -494,7 +556,7 @@ export function AppShell() {
                   </div>
                   <div className="space-y-2 max-h-72 overflow-y-auto pr-0.5">
                     {userNotifications.length === 0 && mergedAnnouncements.length === 0 ? (
-                      <p className="text-xs text-slate-500 py-4 text-center">No notifications</p>
+                      <p className="text-xs text-slate-500 py-4 text-center">{t('noNotifications', 'No notifications')}</p>
                     ) : (
                       <>
                         {mergedAnnouncements.map((a) => {
@@ -528,6 +590,9 @@ export function AppShell() {
                               </div>
                               <p className="font-semibold text-slate-900 dark:text-white">{a.title}</p>
                               <p className="text-slate-600 dark:text-slate-300 mt-0.5">{a.body}</p>
+                              {a.published_at && (
+                                <p className="text-[10px] text-slate-400 mt-1">{formatDateTime(a.published_at)}</p>
+                              )}
                             </div>
                           );
                         })}

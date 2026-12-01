@@ -7,11 +7,13 @@ import { useAuthContext } from '../../hooks/useAuthContext.js';
 import { useAppStore } from '../../stores/useAppStore.js';
 import { DataTable } from '../../components/ui/DataTable.jsx';
 import { Modal, StatusBadge, LoadingSkeleton } from '../../components/ui/Primitives.jsx';
+import { useI18n } from '../../utils/i18nTimezone.js';
 
 export function CertificatesPage() {
   const qc = useQueryClient();
   const addToast = useAppStore((s) => s.addToast);
   const { hasPermission } = useAuthContext();
+  const { formatDate } = useI18n();
   const [openIssue, setOpenIssue] = useState(false);
   const [issueForm, setIssueForm] = useState({ membershipId: '', courseId: '' });
 
@@ -65,7 +67,7 @@ export function CertificatesPage() {
           { key: 'certificate_number', label: 'Certificate ID', render: (r) => <span className="font-mono text-xs font-semibold">{r.certificate_number}</span> },
           { key: 'recipient_name', label: 'Recipient' },
           { key: 'course_title', label: 'Course' },
-          { key: 'issued_at', label: 'Issued', render: (r) => new Date(r.issued_at).toLocaleDateString() },
+          { key: 'issued_at', label: 'Issued', render: (r) => formatDate(r.issued_at) },
           { key: 'revoked_at', label: 'Status', render: (r) => <StatusBadge status={r.revoked_at ? 'cancelled' : 'active'} /> },
           {
             key: 'actions',
@@ -86,16 +88,25 @@ export function CertificatesPage() {
       />
 
       <Modal open={openIssue} onClose={() => setOpenIssue(false)} title="Issue Certificate">
-        <form onSubmit={(e) => { e.preventDefault(); issueMut.mutate(issueForm); }} className="space-y-3">
-          <select className="input-field" required value={issueForm.membershipId} onChange={(e) => setIssueForm({ ...issueForm, membershipId: e.target.value })}>
-            <option value="">Select member...</option>
-            {(usersQ.data?.data || []).map((u) => <option key={u.membership_id} value={u.membership_id}>{u.full_name}</option>)}
-          </select>
-          <select className="input-field" required value={issueForm.courseId} onChange={(e) => setIssueForm({ ...issueForm, courseId: e.target.value })}>
-            <option value="">Select course...</option>
-            {(coursesQ.data?.data || []).map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
-          </select>
-          <button className="btn-primary w-full"><Award className="w-4 h-4" /> Issue Credential</button>
+        <form onSubmit={(e) => { e.preventDefault(); issueMut.mutate(issueForm); }} className="space-y-3.5">
+          <div>
+            <label className="block text-xs font-semibold mb-1">Recipient (Member) <span className="text-rose-500">*</span></label>
+            <select className="input-field" required value={issueForm.membershipId} onChange={(e) => setIssueForm({ ...issueForm, membershipId: e.target.value })}>
+              <option value="">Select member...</option>
+              {(usersQ.data?.data || []).map((u) => <option key={u.membership_id} value={u.membership_id}>{u.full_name}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold mb-1">Course <span className="text-rose-500">*</span></label>
+            <select className="input-field" required value={issueForm.courseId} onChange={(e) => setIssueForm({ ...issueForm, courseId: e.target.value })}>
+              <option value="">Select course...</option>
+              {(coursesQ.data?.data || []).map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
+            </select>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" className="btn-secondary" onClick={() => setOpenIssue(false)}>Cancel</button>
+            <button type="submit" disabled={issueMut.isPending} className="btn-primary"><Award className="w-4 h-4" /> Issue Credential</button>
+          </div>
         </form>
       </Modal>
     </div>

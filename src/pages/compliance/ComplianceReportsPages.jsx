@@ -6,6 +6,7 @@ import { useAuthContext } from '../../hooks/useAuthContext.js';
 import { useAppStore } from '../../stores/useAppStore.js';
 import { DataTable } from '../../components/ui/DataTable.jsx';
 import { KpiCard, LoadingSkeleton, StatusBadge, getInitials } from '../../components/ui/Primitives.jsx';
+import { useI18n } from '../../utils/i18nTimezone.js';
 
 export function CompliancePage() {
   const qc = useQueryClient();
@@ -48,10 +49,19 @@ export function CompliancePage() {
         <form onSubmit={(e) => { e.preventDefault(); createMut.mutate(policyForm); }} className="card p-5 space-y-3">
           <h3 className="text-sm font-semibold">Publish Compliance Policy</h3>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <input className="input-field sm:col-span-2" required placeholder="Policy Title" value={policyForm.title} onChange={(e) => setPolicyForm({ ...policyForm, title: e.target.value })} />
-            <input className="input-field" required placeholder="Version" value={policyForm.version} onChange={(e) => setPolicyForm({ ...policyForm, version: e.target.value })} />
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold mb-1">Policy Title <span className="text-rose-500">*</span></label>
+              <input className="input-field" required placeholder="e.g. Information Security Acceptable Use" value={policyForm.title} onChange={(e) => setPolicyForm({ ...policyForm, title: e.target.value })} />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Version <span className="text-rose-500">*</span></label>
+              <input className="input-field" required placeholder="e.g. 1.0" value={policyForm.version} onChange={(e) => setPolicyForm({ ...policyForm, version: e.target.value })} />
+            </div>
           </div>
-          <textarea className="input-field" rows={3} required placeholder="Policy text..." value={policyForm.content} onChange={(e) => setPolicyForm({ ...policyForm, content: e.target.value })} />
+          <div>
+            <label className="block text-xs font-semibold mb-1">Policy Content <span className="text-rose-500">*</span></label>
+            <textarea className="input-field" rows={3} required placeholder="Full policy text requiring employee acknowledgement..." value={policyForm.content} onChange={(e) => setPolicyForm({ ...policyForm, content: e.target.value })} />
+          </div>
           <button className="btn-primary">Publish Policy</button>
         </form>
       )}
@@ -111,6 +121,7 @@ export function ReportsPage() {
 
   const rows = q.data?.data || [];
   const cols = rows.length ? Object.keys(rows[0]).slice(0, 6).map((k) => ({ key: k, label: k.replace(/_/g, ' ') })) : [{ key: 'empty', label: 'Report' }];
+  const { formatDateTime } = useI18n();
 
   return (
     <div className="space-y-6">
@@ -144,7 +155,7 @@ export function ReportsPage() {
             data={auditQ.data?.data || []}
             searchPlaceholder="Search audit events..."
             columns={[
-              { key: 'created_at', label: 'Timestamp', render: (r) => new Date(r.created_at).toLocaleString() },
+              { key: 'created_at', label: 'Timestamp', render: (r) => formatDateTime(r.created_at) },
               { key: 'action', label: 'Action' },
               { key: 'resource_type', label: 'Resource' },
               { key: 'actor_email', label: 'Actor' }
@@ -159,6 +170,7 @@ export function ReportsPage() {
 export function EngagementPage() {
   const qc = useQueryClient();
   const addToast = useAppStore((s) => s.addToast);
+  const { formatDateTime } = useI18n();
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
 
@@ -180,9 +192,15 @@ export function EngagementPage() {
     <div className="space-y-6">
       <h1 className="text-2xl font-bold">Discussion Forums & Community</h1>
       <form onSubmit={(e) => { e.preventDefault(); postMut.mutate({ title, body }); }} className="card p-5 space-y-3">
-        <h3 className="text-sm font-semibold flex items-center gap-2"><MessageSquare className="w-4 h-4 text-blue-600" /> Start a Discussion</h3>
-        <input className="input-field" required placeholder="Topic title" value={title} onChange={(e) => setTitle(e.target.value)} />
-        <textarea className="input-field" rows={3} required placeholder="Share a question or insight..." value={body} onChange={(e) => setBody(e.target.value)} />
+        <h3 className="text-sm font-semibold flex items-center gap-2"><MessageSquare className="w-4 h-4 text-brand" /> Start a Discussion</h3>
+        <div>
+          <label className="block text-xs font-semibold mb-1">Topic Title <span className="text-rose-500">*</span></label>
+          <input className="input-field" required placeholder="e.g. Best practices for phishing drills" value={title} onChange={(e) => setTitle(e.target.value)} />
+        </div>
+        <div>
+          <label className="block text-xs font-semibold mb-1">Message <span className="text-rose-500">*</span></label>
+          <textarea className="input-field" rows={3} required placeholder="Share a question or insight..." value={body} onChange={(e) => setBody(e.target.value)} />
+        </div>
         <button className="btn-primary">Post Thread</button>
       </form>
       <div className="space-y-3">
@@ -190,7 +208,7 @@ export function EngagementPage() {
           <div key={t.id} className="card p-5">
             <div className="flex justify-between text-xs text-slate-500">
               <span>{t.author_name} {t.course_title ? `· ${t.course_title}` : ''}</span>
-              <span>{new Date(t.created_at).toLocaleString()}</span>
+              <span>{formatDateTime(t.created_at)}</span>
             </div>
             <h3 className="font-bold mt-1">{t.title}</h3>
             <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">{t.body}</p>
@@ -235,6 +253,7 @@ export function ProfileSecurityPage() {
       addToast({ title: 'Session revoked', message: 'Device signed out.', type: 'info' });
     }
   });
+  const { formatDateTime } = useI18n();
 
   return (
     <div className="space-y-6">
@@ -351,7 +370,7 @@ export function ProfileSecurityPage() {
         columns={[
           { key: 'ip_address', label: 'IP Address' },
           { key: 'user_agent', label: 'Device / Client', render: (r) => <span className="text-xs truncate max-w-xs block">{r.user_agent || 'API Client'}</span> },
-          { key: 'last_active_at', label: 'Last Active', render: (r) => new Date(r.last_active_at).toLocaleString() },
+          { key: 'last_active_at', label: 'Last Active', render: (r) => formatDateTime(r.last_active_at) },
           { key: 'revoked_at', label: 'State', render: (r) => <StatusBadge status={r.revoked_at ? 'cancelled' : 'active'} /> },
           {
             key: 'actions',

@@ -12,7 +12,7 @@ export function AssessmentsPage() {
   const addToast = useAppStore((s) => s.addToast);
   const { hasPermission } = useAuthContext();
   const [openCreate, setOpenCreate] = useState(false);
-  const [form, setForm] = useState({ courseId: '', title: '', assessmentType: 'quiz', passingScorePercent: 70, maxAttempts: 3, timeLimitMinutes: 30 });
+  const [form, setForm] = useState({ courseId: '', title: '', assessmentType: 'quiz', passingScorePercent: '', maxAttempts: '', timeLimitMinutes: '' });
   const [activeAttempt, setActiveAttempt] = useState(null);
   const [answers, setAnswers] = useState({});
 
@@ -26,6 +26,7 @@ export function AssessmentsPage() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['assessments'] });
       setOpenCreate(false);
+      setForm({ courseId: '', title: '', assessmentType: 'quiz', passingScorePercent: '70', maxAttempts: '3', timeLimitMinutes: '30' });
       addToast({ title: 'Assessment created', message: 'Ready for questions.', type: 'success' });
     },
     onError: (err) => addToast({ title: 'Error', message: err.message, type: 'error' })
@@ -69,7 +70,7 @@ export function AssessmentsPage() {
       </div>
 
       {activeAttempt && (
-        <div className="card p-6 space-y-5 border-2 border-blue-500">
+        <div className="card p-6 space-y-5 border-2" style={{ borderColor: 'var(--brand-primary, #2563eb)' }}>
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-bold">Active Attempt #{activeAttempt.attempt.attempt_number}</h2>
             <button className="btn-secondary text-xs" onClick={() => setActiveAttempt(null)}>Close</button>
@@ -148,7 +149,7 @@ export function AssessmentsPage() {
       />
 
       <div className="space-y-2">
-        <h3 className="text-sm font-bold flex items-center gap-2"><ClipboardCheck className="w-4 h-4 text-blue-600" /> Gradebook</h3>
+        <h3 className="text-sm font-bold flex items-center gap-2"><ClipboardCheck className="w-4 h-4 text-brand" /> Gradebook</h3>
         <DataTable
           data={gradebookQ.data?.data || []}
           searchPlaceholder="Search gradebook..."
@@ -163,18 +164,85 @@ export function AssessmentsPage() {
       </div>
 
       <Modal open={openCreate} onClose={() => setOpenCreate(false)} title="Create Assessment">
-        <form onSubmit={(e) => { e.preventDefault(); createMut.mutate(form); }} className="space-y-3">
-          <select className="input-field" required value={form.courseId} onChange={(e) => setForm({ ...form, courseId: e.target.value })}>
-            <option value="">Select course...</option>
-            {(coursesQ.data?.data || []).map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
-          </select>
-          <input className="input-field" required placeholder="Assessment Title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
-          <div className="grid grid-cols-3 gap-2">
-            <input type="number" className="input-field" placeholder="Pass %" value={form.passingScorePercent} onChange={(e) => setForm({ ...form, passingScorePercent: e.target.value })} />
-            <input type="number" className="input-field" placeholder="Max Attempts" value={form.maxAttempts} onChange={(e) => setForm({ ...form, maxAttempts: e.target.value })} />
-            <input type="number" className="input-field" placeholder="Time Limit (m)" value={form.timeLimitMinutes} onChange={(e) => setForm({ ...form, timeLimitMinutes: e.target.value })} />
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            createMut.mutate({
+              ...form,
+              passingScorePercent: Number(form.passingScorePercent || 70),
+              maxAttempts: Number(form.maxAttempts || 3),
+              timeLimitMinutes: Number(form.timeLimitMinutes || 30)
+            });
+          }}
+          className="space-y-3.5"
+        >
+          <div>
+            <label className="block text-xs font-semibold mb-1">Course <span className="text-rose-500">*</span></label>
+            <select className="input-field" required value={form.courseId} onChange={(e) => setForm({ ...form, courseId: e.target.value })}>
+              <option value="">Select course...</option>
+              {(coursesQ.data?.data || []).map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
+            </select>
           </div>
-          <button className="btn-primary w-full">Create Assessment</button>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold mb-1">Assessment Title <span className="text-rose-500">*</span></label>
+              <input
+                className="input-field"
+                required
+                placeholder="e.g. Security Foundations Exam"
+                value={form.title}
+                onChange={(e) => setForm({ ...form, title: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Type</label>
+              <select className="input-field" value={form.assessmentType} onChange={(e) => setForm({ ...form, assessmentType: e.target.value })}>
+                <option value="quiz">Quiz</option>
+                <option value="exam">Exam</option>
+                <option value="practice">Practice</option>
+              </select>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-xs font-semibold mb-1">Passing Score (%)</label>
+              <input
+                type="number"
+                min={0}
+                max={100}
+                className="input-field"
+                placeholder="e.g. 70"
+                value={form.passingScorePercent}
+                onChange={(e) => setForm({ ...form, passingScorePercent: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Max Attempts</label>
+              <input
+                type="number"
+                min={1}
+                className="input-field"
+                placeholder="e.g. 3"
+                value={form.maxAttempts}
+                onChange={(e) => setForm({ ...form, maxAttempts: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Time Limit (Minutes)</label>
+              <input
+                type="number"
+                min={1}
+                className="input-field"
+                placeholder="e.g. 30"
+                value={form.timeLimitMinutes}
+                onChange={(e) => setForm({ ...form, timeLimitMinutes: e.target.value })}
+              />
+            </div>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" className="btn-secondary" onClick={() => setOpenCreate(false)}>Cancel</button>
+            <button type="submit" disabled={createMut.isPending} className="btn-primary">Create Assessment</button>
+          </div>
         </form>
       </Modal>
     </div>
