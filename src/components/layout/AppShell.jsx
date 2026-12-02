@@ -599,7 +599,17 @@ export function AppShell() {
                         {userNotifications.map((n) => (
                           <div
                             key={n.id}
-                            className={`p-2.5 rounded-xl border text-xs ${
+                            onClick={async () => {
+                              if (!n.is_read) {
+                                await api.patch(`/notifications/${n.id}/read`, {}).catch(() => {});
+                                qc.invalidateQueries({ queryKey: ['notifications'] });
+                              }
+                              if (n.action_url) {
+                                setNotifOpen(false);
+                                navigate(n.action_url);
+                              }
+                            }}
+                            className={`p-2.5 rounded-xl border text-xs transition ${n.action_url ? 'cursor-pointer hover:opacity-90' : ''} ${
                               !n.is_read
                                 ? 'bg-amber-50/60 border-amber-200 dark:bg-amber-950/30 dark:border-amber-800'
                                 : 'bg-slate-50 border-slate-200/60 dark:bg-slate-800/60 dark:border-slate-800'
@@ -610,6 +620,9 @@ export function AppShell() {
                               {!n.is_read && <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />}
                             </div>
                             <p className="text-slate-500 dark:text-slate-400 mt-0.5">{n.body}</p>
+                            {n.created_at && (
+                              <p className="text-[10px] text-slate-400 mt-1">{formatDateTime(n.created_at)}</p>
+                            )}
                           </div>
                         ))}
                       </>

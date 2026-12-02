@@ -303,6 +303,70 @@ export function DashboardPage() {
         <KpiCard title="My Certificates" value={lm.my_certificates ?? 0} icon={Award} />
       </div>
 
+      {/* Continue Learning & Upcoming Live Sessions */}
+      {((td.continueLearning || []).length > 0 || (td.upcomingSessions || []).length > 0) && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {(td.continueLearning || []).length > 0 && (
+            <div className="card p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-semibold">Continue Learning</h3>
+                <Link to="/courses" className="text-xs font-medium text-brand hover:underline">All courses</Link>
+              </div>
+              <div className="space-y-2.5">
+                {td.continueLearning.map((item) => (
+                  <div key={item.enrollment_id} className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 flex items-center justify-between gap-3">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="text-xs font-bold truncate">{item.course_title}</p>
+                        {item.cohort_name && <span className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-[10px]">{item.cohort_name}</span>}
+                        {item.is_mandatory && <span className="px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 text-[10px] font-semibold">Mandatory</span>}
+                      </div>
+                      {item.next_lesson_title && (
+                        <p className="text-[11px] text-slate-500 truncate">Next: {item.next_lesson_title}</p>
+                      )}
+                      <div className="flex items-center gap-2">
+                        <div className="flex-1 h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                          <div className="h-full bg-emerald-500" style={{ width: `${item.completion_percent || 0}%` }} />
+                        </div>
+                        <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">{item.completion_percent || 0}%</span>
+                      </div>
+                    </div>
+                    <Link
+                      to={`/courses/${item.course_id}${item.next_lesson_id ? `?lessonId=${item.next_lesson_id}` : ''}`}
+                      className="btn-primary text-xs px-3 py-1.5 shrink-0"
+                    >
+                      Resume
+                    </Link>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {(td.upcomingSessions || []).length > 0 && (
+            <div className="card p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-semibold">Upcoming Live Sessions</h3>
+                <Link to="/enrollments" className="text-xs font-medium text-brand hover:underline">Training calendar</Link>
+              </div>
+              <div className="space-y-2.5 text-xs">
+                {td.upcomingSessions.map((s) => (
+                  <div key={s.id} className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-semibold truncate">{s.title} — {s.course_title}</p>
+                      <p className="text-slate-500">{formatDateTime(s.starts_at)}</p>
+                    </div>
+                    {s.meeting_url && (
+                      <a href={s.meeting_url} target="_blank" rel="noreferrer" className="btn-secondary text-xs px-2.5 py-1 shrink-0">Join</a>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Charts & Recent Activity */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <BarChartCard

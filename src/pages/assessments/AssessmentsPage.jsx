@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ClipboardCheck, Play, Plus } from 'lucide-react';
+import { ClipboardCheck, Loader2, Play, Plus } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuthContext } from '../../hooks/useAuthContext.js';
 import { useAppStore } from '../../stores/useAppStore.js';
@@ -25,9 +25,10 @@ export function AssessmentsPage() {
     mutationFn: (p) => api.post('/assessments', p),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['assessments'] });
+      qc.invalidateQueries({ queryKey: ['notifications'] });
       setOpenCreate(false);
       setForm({ courseId: '', title: '', assessmentType: 'quiz', passingScorePercent: '70', maxAttempts: '3', timeLimitMinutes: '30' });
-      addToast({ title: 'Assessment created', message: 'Ready for questions.', type: 'success' });
+      addToast({ title: 'Assessment created', message: 'Learners have been notified.', type: 'success' });
     },
     onError: (err) => addToast({ title: 'Error', message: err.message, type: 'error' })
   });
@@ -117,7 +118,8 @@ export function AssessmentsPage() {
               payload: { answers: Object.values(answers) }
             })}
           >
-            Submit Assessment
+            {submitMut.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+            {submitMut.isPending ? 'Submitting...' : 'Submit Assessment'}
           </button>
         </div>
       )}
@@ -137,8 +139,17 @@ export function AssessmentsPage() {
             render: (r) => {
               const enr = (enrQ.data?.data || []).find((e) => e.course_id === r.course_id);
               return enr ? (
-                <button className="btn-primary px-3 py-1 text-xs" onClick={() => startMut.mutate({ assessmentId: r.id, enrollmentId: enr.id })}>
-                  <Play className="w-3.5 h-3.5" /> Start
+                <button
+                  className="btn-primary px-3 py-1 text-xs"
+                  disabled={startMut.isPending && startMut.variables?.assessmentId === r.id}
+                  onClick={() => startMut.mutate({ assessmentId: r.id, enrollmentId: enr.id })}
+                >
+                  {startMut.isPending && startMut.variables?.assessmentId === r.id ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Play className="w-3.5 h-3.5" />
+                  )}
+                  {startMut.isPending && startMut.variables?.assessmentId === r.id ? 'Starting...' : 'Start'}
                 </button>
               ) : (
                 <span className="text-xs text-slate-400">Enroll in course first</span>
@@ -241,7 +252,10 @@ export function AssessmentsPage() {
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" className="btn-secondary" onClick={() => setOpenCreate(false)}>Cancel</button>
-            <button type="submit" disabled={createMut.isPending} className="btn-primary">Create Assessment</button>
+            <button type="submit" disabled={createMut.isPending} className="btn-primary">
+              {createMut.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              {createMut.isPending ? 'Creating...' : 'Create Assessment'}
+            </button>
           </div>
         </form>
       </Modal>

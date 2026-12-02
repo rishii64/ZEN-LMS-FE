@@ -2,13 +2,14 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Plus, Shield, Users, Building, CreditCard, Upload, Palette, RotateCcw,
-  Globe, MapPin, Layers, CheckCircle2, Copy, Trash2, Clock, UserPlus, HardDrive
+  Globe, MapPin, Layers, CheckCircle2, Copy, Trash2, Clock, UserPlus, HardDrive,
+  Download, Loader2
 } from 'lucide-react';
-import { api } from '../../api/client.js';
+import { api, apiRequest } from '../../api/client.js';
 import { useAuthContext } from '../../hooks/useAuthContext.js';
 import { useAppStore } from '../../stores/useAppStore.js';
 import { DataTable } from '../../components/ui/DataTable.jsx';
-import { Modal, StatusBadge, LoadingSkeleton, PasswordInput } from '../../components/ui/Primitives.jsx';
+import { ConfirmDialog, Modal, StatusBadge, LoadingSkeleton, PasswordInput } from '../../components/ui/Primitives.jsx';
 import { BrandColorField, BrandLivePreview, BrandPresetPicker, ThemeModeSelector } from '../../components/ui/BrandConfigurator.jsx';
 import {
   LANGUAGE_OPTIONS,
@@ -428,8 +429,13 @@ export function OrgStructurePage() {
   const [groupForm, setGroupForm] = useState({ name: '', groupType: 'learning_group', departmentId: '', teamId: '', description: '' });
   const [groupModal, setGroupModal] = useState(null);
   const [memberToAdd, setMemberToAdd] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState(null);
 
-  const invalidate = () => qc.invalidateQueries({ queryKey: ['org', 'hierarchy'] });
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: ['org', 'hierarchy'] });
+    qc.invalidateQueries({ queryKey: ['org', 'departments'] });
+    qc.invalidateQueries({ queryKey: ['org', 'users'] });
+  };
 
   const unitMut = useMutation({
     mutationFn: (p) => api.post('/departments/units', p),
@@ -498,6 +504,34 @@ export function OrgStructurePage() {
       addToast({ title: 'Member removed', message: 'Removed from group.', type: 'info' });
     }
   });
+
+  const deleteCategoryMut = useMutation({
+    mutationFn: ({ endpoint }) => api.delete(endpoint),
+    onSuccess: (_res, variables) => {
+      invalidate();
+      if (groupModal && groupModal.id === variables.id) {
+        setGroupModal(null);
+      }
+      setDeleteTarget(null);
+      addToast({
+        title: `${variables.categoryLabel} deleted`,
+        message: `"${variables.name}" has been removed.`,
+        type: 'info'
+      });
+    },
+    onError: (err) => addToast({ title: 'Delete failed', message: err.message, type: 'error' })
+  });
+
+  const renderDeleteControl = (categoryLabel, endpoint, row) => (
+    <button
+      type="button"
+      className="btn-secondary text-xs text-rose-600 py-1 px-2.5 inline-flex items-center gap-1"
+      onClick={() => setDeleteTarget({ categoryLabel, endpoint, id: row.id, name: row.name })}
+      title={`Delete ${categoryLabel}`}
+    >
+      <Trash2 className="w-3.5 h-3.5" /> Delete
+    </button>
+  );
 
   const tzOptions = useMemo(() => getTimezoneOptionsWithOffsets(timezone), [timezone]);
 
@@ -590,7 +624,10 @@ export function OrgStructurePage() {
                 {orgUnits.map((u) => <option key={u.id} value={u.id}>{u.name} ({u.unit_type})</option>)}
               </select>
             </div>
-            <button type="submit" disabled={unitMut.isPending} className="btn-primary">Create Unit</button>
+            <button type="submit" disabled={unitMut.isPending} className="btn-primary">
+              {unitMut.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              {unitMut.isPending ? 'Creating...' : 'Create Unit'}
+            </button>
           </form>
 
           <DataTable
@@ -601,7 +638,13 @@ export function OrgStructurePage() {
               { key: 'unit_type', label: 'Type', render: (r) => <span className="capitalize badge-brand-secondary px-2 py-0.5 rounded-full text-xs border">{r.unit_type}</span> },
               { key: 'code', label: 'Code', render: (r) => r.code || '—' },
               { key: 'parent_unit_id', label: 'Parent Unit', render: (r) => unitMap.get(r.parent_unit_id)?.name || 'Root' },
-              { key: 'is_active', label: 'Status', render: (r) => <StatusBadge status={r.is_active ? 'active' : 'inactive'} /> }
+              { key: 'is_active', label: 'Status', render: (r) => <StatusBadge status={r.is_active ? 'active' : 'inactive'} /> },
+              {
+                key: 'actions',
+                label: 'Controls',
+                sortable: false,
+                render: (r) => renderDeleteControl('Org Unit', `/departments/units/${r.id}`, r)
+              }
             ]}
           />
         </div>
@@ -649,7 +692,10 @@ export function OrgStructurePage() {
               <label className="block text-xs font-semibold mb-1">Address</label>
               <input className="input-field" placeholder="Street address" value={locForm.address} onChange={(e) => setLocForm({ ...locForm, address: e.target.value })} />
             </div>
-            <button type="submit" disabled={locMut.isPending} className="btn-primary">Create Location</button>
+            <button type="submit" disabled={locMut.isPending} className="btn-primary">
+              {locMut.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              {locMut.isPending ? 'Creating...' : 'Create Location'}
+            </button>
           </form>
 
           <DataTable
@@ -661,7 +707,13 @@ export function OrgStructurePage() {
               { key: 'org_unit_id', label: 'Org Unit', render: (r) => unitMap.get(r.org_unit_id)?.name || '—' },
               { key: 'city', label: 'City / Country', render: (r) => [r.city, r.country].filter(Boolean).join(', ') || '—' },
               { key: 'timezone', label: 'Timezone' },
-              { key: 'is_active', label: 'Status', render: (r) => <StatusBadge status={r.is_active ? 'active' : 'inactive'} /> }
+              { key: 'is_active', label: 'Status', render: (r) => <StatusBadge status={r.is_active ? 'active' : 'inactive'} /> },
+              {
+                key: 'actions',
+                label: 'Controls',
+                sortable: false,
+                render: (r) => renderDeleteControl('Location', `/departments/locations/${r.id}`, r)
+              }
             ]}
           />
         </div>
@@ -719,7 +771,10 @@ export function OrgStructurePage() {
                 {users.map((u) => <option key={u.membership_id} value={u.membership_id}>{u.full_name}</option>)}
               </select>
             </div>
-            <button type="submit" disabled={deptMut.isPending} className="btn-primary lg:col-span-2">Create {terminology.department}</button>
+            <button type="submit" disabled={deptMut.isPending} className="btn-primary lg:col-span-2">
+              {deptMut.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              {deptMut.isPending ? 'Creating...' : `Create ${terminology.department}`}
+            </button>
           </form>
 
           <DataTable
@@ -731,7 +786,13 @@ export function OrgStructurePage() {
               { key: 'parent_department_id', label: 'Parent', render: (r) => deptMap.get(r.parent_department_id)?.name || 'Top-Level' },
               { key: 'org_unit_id', label: 'Org Unit', render: (r) => unitMap.get(r.org_unit_id)?.name || '—' },
               { key: 'location_id', label: 'Location', render: (r) => locMap.get(r.location_id)?.name || '—' },
-              { key: 'is_active', label: 'Status', render: (r) => <StatusBadge status={r.is_active ? 'active' : 'inactive'} /> }
+              { key: 'is_active', label: 'Status', render: (r) => <StatusBadge status={r.is_active ? 'active' : 'inactive'} /> },
+              {
+                key: 'actions',
+                label: 'Controls',
+                sortable: false,
+                render: (r) => renderDeleteControl(terminology.department, `/departments/${r.id}`, r)
+              }
             ]}
           />
         </div>
@@ -773,7 +834,10 @@ export function OrgStructurePage() {
               <label className="block text-xs font-semibold mb-1">Description</label>
               <input className="input-field" placeholder="Team focus..." value={teamForm.description} onChange={(e) => setTeamForm({ ...teamForm, description: e.target.value })} />
             </div>
-            <button type="submit" disabled={teamMut.isPending} className="btn-primary">Create Team</button>
+            <button type="submit" disabled={teamMut.isPending} className="btn-primary">
+              {teamMut.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              {teamMut.isPending ? 'Creating...' : 'Create Team'}
+            </button>
           </form>
 
           <DataTable
@@ -784,7 +848,13 @@ export function OrgStructurePage() {
               { key: 'department_id', label: terminology.department, render: (r) => deptMap.get(r.department_id)?.name || '—' },
               { key: 'lead_membership_id', label: 'Team Lead', render: (r) => userMap.get(r.lead_membership_id)?.full_name || '—' },
               { key: 'description', label: 'Description', render: (r) => r.description || '—' },
-              { key: 'is_active', label: 'Status', render: (r) => <StatusBadge status={r.is_active ? 'active' : 'inactive'} /> }
+              { key: 'is_active', label: 'Status', render: (r) => <StatusBadge status={r.is_active ? 'active' : 'inactive'} /> },
+              {
+                key: 'actions',
+                label: 'Controls',
+                sortable: false,
+                render: (r) => renderDeleteControl('Team', `/departments/teams/${r.id}`, r)
+              }
             ]}
           />
         </div>
@@ -831,7 +901,10 @@ export function OrgStructurePage() {
                 {teams.map((tm) => <option key={tm.id} value={tm.id}>{tm.name}</option>)}
               </select>
             </div>
-            <button type="submit" disabled={groupMut.isPending} className="btn-primary">Create Group</button>
+            <button type="submit" disabled={groupMut.isPending} className="btn-primary">
+              {groupMut.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              {groupMut.isPending ? 'Creating...' : 'Create Group'}
+            </button>
           </form>
 
           <DataTable
@@ -851,9 +924,12 @@ export function OrgStructurePage() {
                 label: 'Controls',
                 sortable: false,
                 render: (r) => (
-                  <button type="button" className="btn-secondary text-xs py-1 px-2.5" onClick={() => setGroupModal(r)}>
-                    Manage Members
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button type="button" className="btn-secondary text-xs py-1 px-2.5" onClick={() => setGroupModal(r)}>
+                      Manage Members
+                    </button>
+                    {renderDeleteControl('Group', `/departments/groups/${r.id}`, r)}
+                  </div>
                 )
               }
             ]}
@@ -881,7 +957,8 @@ export function OrgStructurePage() {
                   ))}
                 </select>
                 <button type="submit" disabled={!memberToAdd || addMemberMut.isPending} className="btn-primary text-xs">
-                  Add
+                  {addMemberMut.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  {addMemberMut.isPending ? 'Adding...' : 'Add'}
                 </button>
               </form>
 
@@ -899,6 +976,7 @@ export function OrgStructurePage() {
                         </div>
                         <button
                           type="button"
+                          disabled={removeMemberMut.isPending}
                           className="btn-secondary text-xs text-rose-600 py-1 px-2"
                           onClick={() => removeMemberMut.mutate({ groupId: groupModal.id, membershipId: gm.membership_id })}
                         >
@@ -913,6 +991,16 @@ export function OrgStructurePage() {
           );
         })()}
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={() => deleteTarget && deleteCategoryMut.mutate(deleteTarget)}
+        loading={deleteCategoryMut.isPending}
+        title={`Delete ${deleteTarget?.categoryLabel || 'Item'}`}
+        message={`Permanently delete "${deleteTarget?.name || ''}"? Assigned members or child records will be unlinked automatically.`}
+        confirmLabel="Delete"
+      />
     </div>
   );
 }
@@ -920,34 +1008,117 @@ export function OrgStructurePage() {
 export function UsersDirectoryPage() {
   const qc = useQueryClient();
   const addToast = useAppStore((s) => s.addToast);
-  const { terminology } = useAuthContext();
+  const { terminology, activeMembership, hasPermission } = useAuthContext();
   const [openCreate, setOpenCreate] = useState(false);
   const [openBulk, setOpenBulk] = useState(false);
-  const [csvText, setCsvText] = useState('email,fullName,jobTitle\nnew.user@acme-corp.local,Jordan Lee,Analyst');
-  const [form, setForm] = useState({ email: '', fullName: '', password: '', jobTitle: '', departmentId: '', isOrgAdmin: false });
+  const [excelFile, setExcelFile] = useState(null);
+  const [exportingExcel, setExportingExcel] = useState(false);
+  const [removeTarget, setRemoveTarget] = useState(null);
+  const [roleModalUser, setRoleModalUser] = useState(null);
+  const [selectedRoleToAssign, setSelectedRoleToAssign] = useState('');
+  const [form, setForm] = useState({ email: '', fullName: '', password: '', jobTitle: '', departmentId: '', roleId: '', isOrgAdmin: false });
 
   const usersQuery = useQuery({ queryKey: ['org', 'users'], queryFn: () => api.get('/users') });
   const deptsQuery = useQuery({ queryKey: ['org', 'depts'], queryFn: () => api.get('/departments') });
+  const rolesQuery = useQuery({
+    queryKey: ['org', 'roles'],
+    queryFn: () => api.get('/roles'),
+    enabled: hasPermission('roles', 'view')
+  });
+
+  const rolesList = rolesQuery.data?.data || [];
+  const defaultLearnerRole = rolesList.find((r) => r.slug === 'learner');
+
+  const handleExportExcel = async () => {
+    setExportingExcel(true);
+    try {
+      const res = await apiRequest('/users/export-excel', { method: 'GET', rawResponse: true });
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', 'users_export.xlsx');
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      addToast({ title: 'Excel exported', message: 'Downloaded users_export.xlsx', type: 'success' });
+    } catch (err) {
+      addToast({ title: 'Export failed', message: err.message, type: 'error' });
+    } finally {
+      setExportingExcel(false);
+    }
+  };
 
   const createMut = useMutation({
-    mutationFn: (p) => api.post('/users/create', { ...p, departmentId: p.departmentId || null }),
+    mutationFn: (p) =>
+      api.post('/users/create', {
+        email: p.email,
+        fullName: p.fullName,
+        password: p.password,
+        jobTitle: p.jobTitle || undefined,
+        departmentId: p.departmentId || null,
+        roleIds: p.roleId ? [p.roleId] : defaultLearnerRole && !p.isOrgAdmin ? [defaultLearnerRole.id] : [],
+        isOrgAdmin: Boolean(p.isOrgAdmin)
+      }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['org', 'users'] });
+      qc.invalidateQueries({ queryKey: ['org', 'roles'] });
       setOpenCreate(false);
-      setForm({ email: '', fullName: '', password: '', jobTitle: '', departmentId: '', isOrgAdmin: false });
-      addToast({ title: 'User created', message: 'Added to organization directory.', type: 'success' });
+      setForm({ email: '', fullName: '', password: '', jobTitle: '', departmentId: '', roleId: '', isOrgAdmin: false });
+      addToast({ title: 'User created', message: 'Added to organization directory with assigned role.', type: 'success' });
     },
     onError: (err) => addToast({ title: 'Failed', message: err.message, type: 'error' })
   });
 
   const bulkMut = useMutation({
-    mutationFn: (rows) => api.post('/users/bulk-import', { rows }),
+    mutationFn: (file) => {
+      const fd = new FormData();
+      fd.append('file', file);
+      return api.post('/users/bulk-import', fd);
+    },
+    onSuccess: (res) => {
+      qc.invalidateQueries({ queryKey: ['org', 'users'] });
+      qc.invalidateQueries({ queryKey: ['org', 'roles'] });
+      setOpenBulk(false);
+      setExcelFile(null);
+      addToast({ title: 'Excel import complete', message: `Imported ${res.importedCount ?? 0} user(s).`, type: 'success' });
+    },
+    onError: (err) => addToast({ title: 'Excel import failed', message: err.message, type: 'error' })
+  });
+
+  const removeUserMut = useMutation({
+    mutationFn: (membershipId) => api.delete(`/users/${membershipId}`),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['org', 'users'] });
-      setOpenBulk(false);
-      addToast({ title: 'Bulk import queued', message: 'Background worker is processing users.', type: 'success' });
+      qc.invalidateQueries({ queryKey: ['org', 'roles'] });
+      setRemoveTarget(null);
+      addToast({ title: 'User removed', message: 'User removed from organization.', type: 'info' });
     },
-    onError: (err) => addToast({ title: 'Bulk import failed', message: err.message, type: 'error' })
+    onError: (err) => addToast({ title: 'Remove failed', message: err.message, type: 'error' })
+  });
+
+  const quickAssignRoleMut = useMutation({
+    mutationFn: ({ membershipId, roleId }) => api.post('/roles/assign', { membershipId, roleId }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['org', 'users'] });
+      qc.invalidateQueries({ queryKey: ['org', 'roles'] });
+      setRoleModalUser(null);
+      setSelectedRoleToAssign('');
+      addToast({ title: 'Role assigned', message: 'User permissions updated.', type: 'success' });
+    },
+    onError: (err) => addToast({ title: 'Assign failed', message: err.message, type: 'error' })
+  });
+
+  const revokeRoleMut = useMutation({
+    mutationFn: ({ membershipId, assignmentId }) => api.delete(`/users/${membershipId}/roles/${assignmentId}`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['org', 'users'] });
+      qc.invalidateQueries({ queryKey: ['org', 'roles'] });
+      setRoleModalUser(null);
+      addToast({ title: 'Role removed', type: 'info' });
+    },
+    onError: (err) => addToast({ title: 'Revoke failed', message: err.message, type: 'error' })
   });
 
   if (usersQuery.isLoading) return <LoadingSkeleton rows={6} />;
@@ -956,12 +1127,40 @@ export function UsersDirectoryPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold">{terminology.learners} & Workforce Directory</h1>
-          <p className="text-sm text-slate-500">Create, invite, bulk import, and manage organizational members.</p>
+          <h1 className="text-2xl font-bold">Users & Workforce Directory</h1>
+          <p className="text-sm text-slate-500">Create, bulk import, assign roles, and manage organizational members.</p>
         </div>
-        <div className="flex gap-2">
-          <button className="btn-secondary" onClick={() => setOpenBulk(true)}><Upload className="w-4 h-4" /> Bulk CSV Import</button>
-          <button className="btn-primary" onClick={() => setOpenCreate(true)}><Plus className="w-4 h-4" /> Add {terminology.learner}</button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={exportingExcel}
+            className="btn-secondary"
+            onClick={handleExportExcel}
+          >
+            {exportingExcel ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+            {exportingExcel ? 'Exporting...' : 'Export Excel'}
+          </button>
+          <button type="button" className="btn-secondary" onClick={() => setOpenBulk(true)}>
+            <Upload className="w-4 h-4" /> Import Excel
+          </button>
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={() => {
+              setForm({
+                email: '',
+                fullName: '',
+                password: '',
+                jobTitle: '',
+                departmentId: '',
+                roleId: defaultLearnerRole?.id || '',
+                isOrgAdmin: false
+              });
+              setOpenCreate(true);
+            }}
+          >
+            <Plus className="w-4 h-4" /> Add User
+          </button>
         </div>
       </div>
 
@@ -970,8 +1169,8 @@ export function UsersDirectoryPage() {
         searchPlaceholder="Search by name, email, or code..."
         columns={[
           { key: 'full_name', label: 'Name', render: (r) => <div><p className="font-semibold">{r.full_name}</p><p className="text-xs text-slate-500">{r.email}</p></div> },
-          { key: 'department_name', label: terminology.department },
-          { key: 'job_title', label: 'Title' },
+          { key: 'department_name', label: terminology.department, render: (r) => r.department_name || '—' },
+          { key: 'job_title', label: 'Title', render: (r) => r.job_title || '—' },
           {
             key: 'roles',
             label: 'Assigned Roles',
@@ -982,14 +1181,50 @@ export function UsersDirectoryPage() {
                 {(r.roles || []).map((role) => (
                   <span key={role.assignmentId} className="px-2 py-0.5 text-[11px] rounded bg-slate-100 dark:bg-slate-800">{role.roleName}</span>
                 ))}
+                {!r.is_org_admin && (!r.roles || r.roles.length === 0) && (
+                  <span className="text-xs text-slate-400">No role assigned</span>
+                )}
               </div>
             )
           },
-          { key: 'status', label: 'Status', render: (r) => <StatusBadge status={r.status} /> }
+          { key: 'status', label: 'Status', render: (r) => <StatusBadge status={r.status} /> },
+          {
+            key: 'actions',
+            label: 'Actions',
+            sortable: false,
+            render: (r) => (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {hasPermission('roles', 'manage') && (
+                  <button
+                    type="button"
+                    className="btn-secondary px-2 py-1 text-xs"
+                    onClick={() => {
+                      setRoleModalUser(r);
+                      setSelectedRoleToAssign(defaultLearnerRole?.id || '');
+                    }}
+                    title="Manage user roles"
+                  >
+                    <Shield className="w-3.5 h-3.5" /> Roles
+                  </button>
+                )}
+                {hasPermission('users', 'delete') && r.membership_id !== activeMembership?.id && (
+                  <button
+                    type="button"
+                    className="btn-secondary px-2 py-1 text-xs text-rose-600"
+                    onClick={() => setRemoveTarget(r)}
+                    title={`Remove ${r.full_name}`}
+                    aria-label={`Remove ${r.full_name}`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Remove
+                  </button>
+                )}
+              </div>
+            )
+          }
         ]}
       />
 
-      <Modal open={openCreate} onClose={() => setOpenCreate(false)} title={`Add ${terminology.learner}`}>
+      <Modal open={openCreate} onClose={() => setOpenCreate(false)} title="Add User">
         <form onSubmit={(e) => { e.preventDefault(); createMut.mutate(form); }} className="space-y-3.5">
           <div>
             <label className="block text-xs font-semibold mb-1">Full Name <span className="text-rose-500">*</span></label>
@@ -1016,39 +1251,187 @@ export function UsersDirectoryPage() {
               </select>
             </div>
           </div>
+          <div>
+            <label className="block text-xs font-semibold mb-1">Role <span className="text-rose-500">*</span></label>
+            <select
+              className="input-field"
+              value={form.roleId}
+              onChange={(e) => setForm({ ...form, roleId: e.target.value })}
+              required={!form.isOrgAdmin && rolesList.length > 0}
+            >
+              <option value="">{defaultLearnerRole ? `Default (${defaultLearnerRole.name})` : 'Select role...'}</option>
+              {rolesList.map((role) => (
+                <option key={role.id} value={role.id}>{role.name}</option>
+              ))}
+            </select>
+          </div>
           <label className="flex items-center gap-2 text-xs font-medium cursor-pointer pt-0.5">
             <input type="checkbox" checked={form.isOrgAdmin} onChange={(e) => setForm({ ...form, isOrgAdmin: e.target.checked })} />
             Grant Tenant Administrator privileges
           </label>
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" className="btn-secondary" onClick={() => setOpenCreate(false)}>Cancel</button>
-            <button type="submit" className="btn-primary">Create User</button>
+            <button type="submit" disabled={createMut.isPending} className="btn-primary">
+              {createMut.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              {createMut.isPending ? 'Creating User...' : 'Create User'}
+            </button>
           </div>
         </form>
       </Modal>
 
-      <Modal open={openBulk} onClose={() => setOpenBulk(false)} title="Bulk User CSV Import">
-        <div className="space-y-3">
-          <p className="text-xs text-slate-500">Paste CSV rows with header: <code>email,fullName,jobTitle</code></p>
-          <textarea className="input-field font-mono text-xs" rows={6} value={csvText} onChange={(e) => setCsvText(e.target.value)} />
-          <div className="flex justify-end gap-2">
-            <button className="btn-secondary" onClick={() => setOpenBulk(false)}>Cancel</button>
+      <Modal open={openBulk} onClose={() => { setOpenBulk(false); setExcelFile(null); }} title="Import Users from Excel" maxWidth="max-w-2xl">
+        <div className="space-y-4">
+          <p className="text-xs text-slate-500">
+            Upload an Excel file (<code>.xlsx</code> or <code>.xls</code>) formatted with headers in the first row. Required: <code>email</code>, <code>fullName</code>. Omitted roles default to <code>Learner</code>.
+          </p>
+
+          <div className="rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden bg-slate-50/60 dark:bg-slate-900/50">
+            <div className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+              <span>Demo Upload Format (.xlsx / .xls)</span>
+              <span className="text-slate-400 font-normal">First worksheet</span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-[11px] border-collapse">
+                <thead>
+                  <tr className="bg-emerald-50/80 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-200 border-b border-slate-200 dark:border-slate-700">
+                    <th className="px-2.5 py-1.5 font-semibold border-r border-slate-200 dark:border-slate-700">email *</th>
+                    <th className="px-2.5 py-1.5 font-semibold border-r border-slate-200 dark:border-slate-700">fullName *</th>
+                    <th className="px-2.5 py-1.5 font-semibold border-r border-slate-200 dark:border-slate-700">jobTitle</th>
+                    <th className="px-2.5 py-1.5 font-semibold border-r border-slate-200 dark:border-slate-700">role</th>
+                    <th className="px-2.5 py-1.5 font-semibold">department</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200 dark:divide-slate-800 font-mono text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-950">
+                  <tr>
+                    <td className="px-2.5 py-1.5 border-r border-slate-200 dark:border-slate-800">alex.rivera@company.com</td>
+                    <td className="px-2.5 py-1.5 border-r border-slate-200 dark:border-slate-800">Alex Rivera</td>
+                    <td className="px-2.5 py-1.5 border-r border-slate-200 dark:border-slate-800">Security Analyst</td>
+                    <td className="px-2.5 py-1.5 border-r border-slate-200 dark:border-slate-800">Learner</td>
+                    <td className="px-2.5 py-1.5">Engineering</td>
+                  </tr>
+                  <tr>
+                    <td className="px-2.5 py-1.5 border-r border-slate-200 dark:border-slate-800">jamie.chen@company.com</td>
+                    <td className="px-2.5 py-1.5 border-r border-slate-200 dark:border-slate-800">Jamie Chen</td>
+                    <td className="px-2.5 py-1.5 border-r border-slate-200 dark:border-slate-800">Lead Trainer</td>
+                    <td className="px-2.5 py-1.5 border-r border-slate-200 dark:border-slate-800">Instructor / Trainer</td>
+                    <td className="px-2.5 py-1.5">Security &amp; Compliance</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div className="px-3 py-1.5 border-t border-slate-200 dark:border-slate-700 text-[11px] text-slate-500 flex flex-wrap gap-x-4 gap-y-1">
+              <span>* Column headers can use spaces or camelCase (e.g. <code>Full Name</code> or <code>fullName</code>)</span>
+              <span>Multiple roles: comma-separated</span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="btn-secondary text-xs cursor-pointer inline-flex">
+              <Upload className="w-3.5 h-3.5" /> Select Excel File (.xlsx / .xls)
+              <input
+                type="file"
+                accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) setExcelFile(file);
+                  e.target.value = '';
+                }}
+              />
+            </label>
+            {excelFile && (
+              <span className="text-xs font-medium text-brand truncate max-w-[240px]">
+                {excelFile.name} ({(excelFile.size / 1024).toFixed(1)} KB)
+              </span>
+            )}
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" className="btn-secondary" onClick={() => { setOpenBulk(false); setExcelFile(null); }}>Cancel</button>
             <button
+              type="button"
+              disabled={!excelFile || bulkMut.isPending}
               className="btn-primary"
-              onClick={() => {
-                const lines = csvText.trim().split('\n').slice(1);
-                const rows = lines.map((line) => {
-                  const [email, fullName, jobTitle] = line.split(',').map((s) => s.trim());
-                  return { email, fullName, jobTitle };
-                }).filter((r) => r.email && r.fullName);
-                bulkMut.mutate(rows);
-              }}
+              onClick={() => excelFile && bulkMut.mutate(excelFile)}
             >
-              Queue Background Import
+              {bulkMut.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              {bulkMut.isPending ? 'Importing...' : 'Import Users'}
             </button>
           </div>
         </div>
       </Modal>
+
+      {/* Manage User Roles Modal */}
+      <Modal open={Boolean(roleModalUser)} onClose={() => setRoleModalUser(null)} title={`Manage Roles — ${roleModalUser?.full_name || ''}`}>
+        {roleModalUser && (
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">Current Assigned Roles</p>
+              <div className="flex flex-wrap gap-2">
+                {roleModalUser.is_org_admin && (
+                  <span className="px-2.5 py-1 rounded-lg text-xs bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 font-medium">
+                    Tenant Admin
+                  </span>
+                )}
+                {(roleModalUser.roles || []).map((role) => (
+                  <span key={role.assignmentId} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs bg-slate-100 dark:bg-slate-800">
+                    {role.roleName}
+                    <button
+                      type="button"
+                      disabled={revokeRoleMut.isPending}
+                      onClick={() => revokeRoleMut.mutate({ membershipId: roleModalUser.membership_id, assignmentId: role.assignmentId })}
+                      className="text-slate-400 hover:text-rose-600"
+                      title="Remove role"
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+                {!roleModalUser.is_org_admin && (!roleModalUser.roles || roleModalUser.roles.length === 0) && (
+                  <span className="text-xs text-slate-400">No roles assigned yet.</span>
+                )}
+              </div>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!selectedRoleToAssign) return;
+                quickAssignRoleMut.mutate({ membershipId: roleModalUser.membership_id, roleId: selectedRoleToAssign });
+              }}
+              className="flex gap-2 items-end pt-2 border-t border-slate-200 dark:border-slate-700"
+            >
+              <div className="flex-1">
+                <label className="block text-xs font-semibold mb-1">Assign Role</label>
+                <select
+                  className="input-field"
+                  required
+                  value={selectedRoleToAssign}
+                  onChange={(e) => setSelectedRoleToAssign(e.target.value)}
+                >
+                  <option value="">Select role...</option>
+                  {rolesList.map((role) => (
+                    <option key={role.id} value={role.id}>{role.name}</option>
+                  ))}
+                </select>
+              </div>
+              <button type="submit" disabled={quickAssignRoleMut.isPending} className="btn-primary text-xs">
+                {quickAssignRoleMut.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                {quickAssignRoleMut.isPending ? 'Assigning...' : 'Assign'}
+              </button>
+            </form>
+          </div>
+        )}
+      </Modal>
+
+      <ConfirmDialog
+        open={Boolean(removeTarget)}
+        onClose={() => setRemoveTarget(null)}
+        onConfirm={() => removeTarget && removeUserMut.mutate(removeTarget.membership_id)}
+        loading={removeUserMut.isPending}
+        title="Remove User"
+        message={`Permanently remove "${removeTarget?.full_name || ''}" (${removeTarget?.email || ''}) from this organization?`}
+        confirmLabel="Remove User"
+      />
     </div>
   );
 }
@@ -1135,7 +1518,10 @@ export function RolesPermissionsPage() {
             <option value="group">Group-scoped</option>
           </select>
         </div>
-        <button className="btn-primary">Assign Role</button>
+        <button type="submit" disabled={assignMut.isPending} className="btn-primary">
+          {assignMut.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+          {assignMut.isPending ? 'Assigning...' : 'Assign Role'}
+        </button>
       </form>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
