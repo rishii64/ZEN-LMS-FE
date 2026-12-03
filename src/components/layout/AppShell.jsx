@@ -83,8 +83,22 @@ export function AppShell() {
       });
     });
 
+    const refreshAssessmentQueries = () => {
+      for (const key of ['assessments', 'assessment-detail', 'assessment-attempts', 'gradebook', 'assessment-rubrics', 'question-bank']) {
+        qc.invalidateQueries({ queryKey: [key] });
+        qc.refetchQueries({ queryKey: [key], type: 'active' });
+      }
+    };
+
+    socket.on('assessments:updated', () => {
+      refreshAssessmentQueries();
+    });
+
     socket.on('notification:new', (notif) => {
       qc.invalidateQueries({ queryKey: ['notifications'] });
+      if (String(notif?.metadata?.type || '').startsWith('assessment')) {
+        refreshAssessmentQueries();
+      }
       if (notif?.title) {
         addToast({
           title: notif.title,

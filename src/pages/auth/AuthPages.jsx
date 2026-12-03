@@ -417,11 +417,21 @@ export function PublicVerifyCertificatePage() {
                 <><XCircle className="w-5 h-5 text-rose-600" /> <span className="text-rose-700 dark:text-rose-400">Invalid ({query.data.status})</span></>
               )}
             </div>
-            <p className="text-sm"><span className="text-slate-500">Recipient:</span> <strong>{query.data.certificate.recipient_name}</strong></p>
+            <p className="text-sm"><span className="text-slate-500">Recipient:</span> <strong>{String(query.data.certificate.recipient_name || '').replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim()}</strong></p>
             <p className="text-sm"><span className="text-slate-500">Course:</span> <strong>{query.data.certificate.course_title}</strong></p>
             <p className="text-sm"><span className="text-slate-500">Issued By:</span> {query.data.certificate.organization_name}</p>
             <p className="text-sm"><span className="text-slate-500">Certificate ID:</span> {query.data.certificate.certificate_number}</p>
             <p className="text-sm"><span className="text-slate-500">Issued Date:</span> {new Date(query.data.certificate.issued_at).toLocaleDateString()}</p>
+            <p className="text-sm">
+              <span className="text-slate-500">Expiration:</span>{' '}
+              {query.data.certificate.expires_at ? new Date(query.data.certificate.expires_at).toLocaleDateString() : 'No Expiration'}
+            </p>
+            {query.data.certificate.revoked_at && (
+              <div className="p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
+                Revoked on {new Date(query.data.certificate.revoked_at).toLocaleDateString()}
+                {query.data.certificate.revocation_reason ? ` — ${query.data.certificate.revocation_reason}` : ''}
+              </div>
+            )}
           </div>
         )}
       </div>

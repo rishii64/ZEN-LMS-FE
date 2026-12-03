@@ -32,8 +32,10 @@ export async function apiRequest(path, options = {}) {
     headers['X-Organization-Id'] = state.activeOrganizationId;
   }
 
+  const method = String(options.method || 'GET').toUpperCase();
   let res = await fetch(`${API_BASE}${path}`, {
     ...options,
+    cache: options.cache || (method === 'GET' ? 'no-store' : undefined),
     headers,
     body: options.body && !(options.body instanceof FormData) && typeof options.body !== 'string'
       ? JSON.stringify(options.body)

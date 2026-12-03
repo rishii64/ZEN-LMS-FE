@@ -92,7 +92,10 @@ export function CoursesCatalogPage() {
     licenseAttribution: '',
     altText: '',
     thumbnailAssetId: '',
-    thumbnailShortUrl: ''
+    thumbnailShortUrl: '',
+    completionPolicyMode: 'inherit',
+    requireAllRequiredLessons: true,
+    requireAssessmentPass: false
   };
   const [form, setForm] = useState(initialCourseForm);
 
@@ -160,7 +163,12 @@ export function CoursesCatalogPage() {
         licenseType: p.licenseType || 'proprietary',
         licenseAttribution: p.licenseAttribution || undefined,
         altText: p.altText || undefined,
-        thumbnailAssetId: p.thumbnailAssetId || null
+        thumbnailAssetId: p.thumbnailAssetId || null,
+        completionPolicy: {
+          mode: p.completionPolicyMode || 'inherit',
+          require_all_required_lessons: p.requireAllRequiredLessons !== false,
+          require_assessment_pass: Boolean(p.requireAssessmentPass)
+        }
       }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['courses'] });
@@ -637,6 +645,40 @@ export function CoursesCatalogPage() {
             </div>
           </div>
 
+          <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold">Completion Rules</span>
+              <select
+                className="input-field py-1 text-xs w-52"
+                value={form.completionPolicyMode}
+                onChange={(e) => setForm({ ...form, completionPolicyMode: e.target.value })}
+              >
+                <option value="inherit">Inherit Organization Default</option>
+                <option value="custom">Custom Course Rules</option>
+              </select>
+            </div>
+            {form.completionPolicyMode === 'custom' && (
+              <div className="flex flex-wrap gap-4 pt-1">
+                <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={form.requireAllRequiredLessons}
+                    onChange={(e) => setForm({ ...form, requireAllRequiredLessons: e.target.checked })}
+                  />
+                  Require all required lessons
+                </label>
+                <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={form.requireAssessmentPass}
+                    onChange={(e) => setForm({ ...form, requireAssessmentPass: e.target.checked })}
+                  />
+                  Require passing assessment(s)
+                </label>
+              </div>
+            )}
+          </div>
+
           <div className="flex flex-wrap gap-4 pt-1">
             <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
               <input type="checkbox" checked={form.isMandatory} onChange={(e) => setForm({ ...form, isMandatory: e.target.checked })} />
@@ -1049,6 +1091,8 @@ export function CourseDetailPage() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['course', courseLookup] });
       qc.invalidateQueries({ queryKey: ['courses'] });
+      qc.invalidateQueries({ queryKey: ['progress'] });
+      qc.invalidateQueries({ queryKey: ['enrollments'] });
       setEditCourseOpen(false);
       addToast({ title: 'Course updated', message: 'Settings saved.', type: 'success' });
     },
@@ -1167,6 +1211,12 @@ export function CourseDetailPage() {
   const completionPct = progressQ.data?.data?.completion?.completion_percent ?? myEnrollment?.completion_percent ?? 0;
 
   const openEditCourse = () => {
+    const cp = course.completion_policy || {};
+    const cpMode =
+      cp.mode === 'custom' ||
+      (cp.mode !== 'inherit' && (cp.require_assessment_pass === true || cp.require_all_required_lessons === false))
+        ? 'custom'
+        : 'inherit';
     setCourseEditForm({
       title: course.title || '',
       code: course.code || '',
@@ -1180,7 +1230,10 @@ export function CourseDetailPage() {
       prerequisiteCourseIds: Array.isArray(course.prerequisite_course_ids) ? course.prerequisite_course_ids : [],
       licenseType: course.licensing?.licenseType || 'proprietary',
       licenseAttribution: course.licensing?.attribution || '',
-      altText: course.alt_text || ''
+      altText: course.alt_text || '',
+      completionPolicyMode: cpMode,
+      requireAllRequiredLessons: cp.require_all_required_lessons !== false,
+      requireAssessmentPass: Boolean(cp.require_assessment_pass)
     });
     setEditCourseOpen(true);
   };
@@ -1330,16 +1383,33 @@ export function CourseDetailPage() {
             </div>
             {myEnrollment.due_date && (
               <p className={`text-[11px] text-right ${myEnrollment.is_expired ? 'text-rose-600 font-semibold' : 'text-slate-500'}`}>
-                Due: {formatDateTime(myEnrollment.due_date)}
+                Due: {formatDateTime(myEnrollment.due_date)}{myEnrollment.is_expired && myEnrollment.status !== 'completed' ? ' (Overdue)' : ''}
               </p>
             )}
             <div className="flex justify-between text-xs font-semibold mb-1">
-              <span>Your Completion</span>
+              <span>Lesson Progress</span>
               <span>{completionPct}%</span>
             </div>
             <div className="w-full h-2.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
               <div className="h-full bg-emerald-500 transition-all" style={{ width: `${completionPct}%` }} />
             </div>
+            {(() => {
+              const comp = progressQ.data?.data?.completion;
+              const assessState = comp?.assessment_passed ?? myEnrollment.assessment_passed;
+              return (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 pt-0.5">
+                  <span>
+                    Assessment:{' '}
+                    <strong className={assessState === true ? 'text-emerald-600 dark:text-emerald-400' : assessState === false ? 'text-rose-600 dark:text-rose-400' : 'text-slate-500'}>
+                      {assessState === true ? 'Passed' : assessState === false ? 'Not Passed' : 'Pending'}
+                    </strong>
+                  </span>
+                  {myEnrollment.last_activity_at && (
+                    <span>Last active: {formatDateTime(myEnrollment.last_activity_at)}</span>
+                  )}
+                </div>
+              );
+            })()}
           </div>
         ) : course.status === 'published' && hasPermission('enrollments', 'create') ? (
           <div className="flex flex-wrap items-center gap-2">
@@ -1984,7 +2054,12 @@ export function CourseDetailPage() {
               e.preventDefault();
               updateCourseMut.mutate({
                 ...courseEditForm,
-                categoryId: courseEditForm.categoryId || null
+                categoryId: courseEditForm.categoryId || null,
+                completionPolicy: {
+                  mode: courseEditForm.completionPolicyMode || 'inherit',
+                  require_all_required_lessons: courseEditForm.requireAllRequiredLessons !== false,
+                  require_assessment_pass: Boolean(courseEditForm.requireAssessmentPass)
+                }
               });
             }}
             className="space-y-3 max-h-[75vh] overflow-y-auto pr-1"
@@ -2046,6 +2121,39 @@ export function CourseDetailPage() {
             <div>
               <label className="block text-xs font-semibold mb-1">Cover Alt Text</label>
               <input className="input-field" value={courseEditForm.altText} onChange={(e) => setCourseEditForm({ ...courseEditForm, altText: e.target.value })} />
+            </div>
+            <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold">Completion Rules</span>
+                <select
+                  className="input-field py-1 text-xs w-52"
+                  value={courseEditForm.completionPolicyMode}
+                  onChange={(e) => setCourseEditForm({ ...courseEditForm, completionPolicyMode: e.target.value })}
+                >
+                  <option value="inherit">Inherit Organization Default</option>
+                  <option value="custom">Custom Course Rules</option>
+                </select>
+              </div>
+              {courseEditForm.completionPolicyMode === 'custom' && (
+                <div className="flex flex-wrap gap-4 pt-1">
+                  <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={courseEditForm.requireAllRequiredLessons}
+                      onChange={(e) => setCourseEditForm({ ...courseEditForm, requireAllRequiredLessons: e.target.checked })}
+                    />
+                    Require all required lessons
+                  </label>
+                  <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={courseEditForm.requireAssessmentPass}
+                      onChange={(e) => setCourseEditForm({ ...courseEditForm, requireAssessmentPass: e.target.checked })}
+                    />
+                    Require passing assessment(s)
+                  </label>
+                </div>
+              )}
             </div>
             <div className="flex flex-wrap gap-4">
               <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
@@ -2546,6 +2654,7 @@ export function LearningPathsPage() {
     mutationFn: (id) => api.post(`/learning-paths/${id}/enroll`, {}),
     onSuccess: (res) => {
       qc.invalidateQueries({ queryKey: ['enrollments'] });
+      qc.invalidateQueries({ queryKey: ['learning-paths'] });
       addToast({ title: 'Enrolled in program', message: `Enrolled in ${res.enrolledCount} course(s).`, type: 'success' });
     },
     onError: (err) => addToast({ title: 'Enroll failed', message: err.message, type: 'error' })
@@ -2663,9 +2772,51 @@ export function LearningPathsPage() {
                 )}
               </div>
             </div>
-            <ul className="space-y-1 text-xs text-slate-600 dark:text-slate-300">
+            {lp.my_progress && lp.my_progress.total_courses > 0 && (
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold">
+                  <span className="text-slate-600 dark:text-slate-300">
+                    Path Progress: {lp.my_progress.completed_courses}/{lp.my_progress.total_courses} courses ({lp.my_progress.completion_percent}%)
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {lp.my_progress.is_completed && (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">Path Completed</span>
+                    )}
+                    {lp.my_progress.overdue_courses > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
+                        {lp.my_progress.overdue_courses} Overdue
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                  <div className="h-full bg-emerald-500 transition-all" style={{ width: `${lp.my_progress.completion_percent || 0}%` }} />
+                </div>
+              </div>
+            )}
+            <ul className="space-y-1.5 text-xs text-slate-600 dark:text-slate-300">
               {(lp.items || []).map((item, idx) => (
-                <li key={item.id}>{idx + 1}. {item.course_title}</li>
+                <li key={item.id} className="flex items-center justify-between gap-2">
+                  <Link to={`/courses/${item.course_id}`} className="hover:text-brand hover:underline truncate">
+                    {idx + 1}. {item.course_title}
+                  </Link>
+                  <div className="flex items-center gap-1.5 shrink-0 text-[11px]">
+                    {item.my_assessment_passed === true && (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">Passed</span>
+                    )}
+                    {item.my_assessment_passed === false && (
+                      <span className="px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">Failed</span>
+                    )}
+                    {item.is_overdue && (
+                      <span className="px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 font-semibold">Overdue</span>
+                    )}
+                    {item.my_enrollment_status ? (
+                      <span className="font-semibold text-slate-500">{item.my_completion_percent || 0}%</span>
+                    ) : (
+                      <span className="text-slate-400">Not enrolled</span>
+                    )}
+                  </div>
+                </li>
               ))}
             </ul>
           </div>
@@ -3030,7 +3181,8 @@ export function ResourcesLibraryPage() {
 export function EnrollmentsSessionsPage() {
   const qc = useQueryClient();
   const addToast = useAppStore((s) => s.addToast);
-  const { terminology, hasPermission } = useAuthContext();
+  const { terminology, hasPermission, isTenantAdmin, isInstructor } = useAuthContext();
+  const canAssignLearning = Boolean(isTenantAdmin || isInstructor);
   const { formatDateTime } = useI18n();
 
   const [statusTab, setStatusTab] = useState('all');
@@ -3082,12 +3234,12 @@ export function EnrollmentsSessionsPage() {
   const hierarchyQ = useQuery({
     queryKey: ['org', 'hierarchy'],
     queryFn: () => api.get('/departments/hierarchy'),
-    enabled: hasPermission('departments', 'view')
+    enabled: canAssignLearning && (hasPermission('departments', 'view') || isInstructor)
   });
   const usersQ = useQuery({
     queryKey: ['users', 'all-assign'],
     queryFn: () => api.get('/users?limit=100&status=active'),
-    enabled: hasPermission('users', 'view')
+    enabled: canAssignLearning && (hasPermission('users', 'view') || isInstructor)
   });
   const attQ = useQuery({
     queryKey: ['session-attendance', attendanceSession?.id],
@@ -3269,7 +3421,11 @@ export function EnrollmentsSessionsPage() {
 
   const allEnrollments = enrQ.data?.data || [];
   const filteredEnrollments =
-    statusTab === 'all' ? allEnrollments : allEnrollments.filter((e) => e.status === statusTab);
+    statusTab === 'all'
+      ? allEnrollments
+      : statusTab === 'overdue'
+        ? allEnrollments.filter((e) => e.is_expired && e.status !== 'completed')
+        : allEnrollments.filter((e) => e.status === statusTab);
 
   return (
     <div className="space-y-6">
@@ -3285,7 +3441,7 @@ export function EnrollmentsSessionsPage() {
         )}
       </div>
 
-      {hasPermission('enrollments', 'create') && (
+      {canAssignLearning && (
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -3536,7 +3692,7 @@ export function EnrollmentsSessionsPage() {
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="inline-flex flex-wrap rounded-xl border border-slate-200 dark:border-slate-700 p-1 bg-white dark:bg-slate-900">
-            {['all', 'pending_approval', 'waitlisted', 'active', 'completed', 'dropped'].map((st) => (
+            {['all', 'overdue', 'pending_approval', 'waitlisted', 'active', 'completed', 'dropped'].map((st) => (
               <button
                 key={st}
                 type="button"
@@ -3595,7 +3751,39 @@ export function EnrollmentsSessionsPage() {
                   <span className="text-xs text-slate-400">—</span>
                 )
             },
-            { key: 'completion_percent', label: 'Progress', render: (r) => `${r.completion_percent || 0}%` },
+            {
+              key: 'completion_percent',
+              label: 'Progress',
+              render: (r) => (
+                <div className="min-w-[76px]">
+                  <span className="text-xs font-semibold">{r.completion_percent || 0}%</span>
+                  <div className="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden mt-0.5">
+                    <div className="h-full bg-emerald-500" style={{ width: `${r.completion_percent || 0}%` }} />
+                  </div>
+                </div>
+              )
+            },
+            {
+              key: 'assessment_passed',
+              label: 'Assessment',
+              render: (r) =>
+                r.assessment_passed === true ? (
+                  <StatusBadge status="passed" />
+                ) : r.assessment_passed === false ? (
+                  <StatusBadge status="failed" />
+                ) : (
+                  <span className="text-xs text-slate-400">—</span>
+                )
+            },
+            {
+              key: 'last_activity_at',
+              label: 'Last Activity',
+              render: (r) => (
+                <span className="text-xs text-slate-500">
+                  {r.last_activity_at ? formatDateTime(r.last_activity_at) : '—'}
+                </span>
+              )
+            },
             {
               key: 'status',
               label: 'Status',

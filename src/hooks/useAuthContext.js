@@ -76,6 +76,11 @@ export function useAuthContext() {
     return Boolean(entitlements[moduleKey]);
   };
 
+  const isTenantAdmin = Boolean(activeMembership?.is_org_admin);
+  const isInstructor = roles.some(
+    (r) => r.slug === 'instructor' || /\b(instructor|trainer)\b/i.test(`${r.slug || ''} ${r.name || ''}`)
+  );
+
   return {
     ...meQuery,
     user: meQuery.data?.user || null,
@@ -90,6 +95,8 @@ export function useAuthContext() {
     platformBranding,
     terminology,
     hasPermission,
-    hasEntitlement
+    hasEntitlement,
+    isTenantAdmin,
+    isInstructor
   };
 }

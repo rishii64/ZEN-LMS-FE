@@ -50,7 +50,11 @@ export function OrganizationSettingsPage() {
         defaultTheme: o.default_theme || o.dashboard_layout?.defaultTheme || theme || DEFAULT_ORG_BRANDING.defaultTheme,
         logoUrl: o.logo_url || '',
         timezone: o.timezone || 'UTC',
-        defaultLanguage: o.default_language || 'en'
+        defaultLanguage: o.default_language || 'en',
+        completionPolicy: {
+          require_all_required_lessons: o.completion_policy?.require_all_required_lessons !== false,
+          require_assessment_pass: Boolean(o.completion_policy?.require_assessment_pass)
+        }
       });
     }
   }, [q.data, theme, form]);
@@ -313,6 +317,47 @@ export function OrganizationSettingsPage() {
               setTheme(defaultTheme, { manual: false });
             }}
           />
+
+          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-2.5">
+            <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">Default Course Completion Rules</p>
+            <p className="text-[11px] text-slate-500">
+              Applies to courses configured to inherit organization completion rules. Course-level progress and assessment results are tracked separately.
+            </p>
+            <div className="flex flex-wrap gap-4 pt-1">
+              <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={form.completionPolicy?.require_all_required_lessons !== false}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      completionPolicy: {
+                        ...(form.completionPolicy || {}),
+                        require_all_required_lessons: e.target.checked
+                      }
+                    })
+                  }
+                />
+                Require all required lessons to complete
+              </label>
+              <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(form.completionPolicy?.require_assessment_pass)}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      completionPolicy: {
+                        ...(form.completionPolicy || {}),
+                        require_assessment_pass: e.target.checked
+                      }
+                    })
+                  }
+                />
+                Require passing assessment(s) to complete course
+              </label>
+            </div>
+          </div>
 
           <div className="pt-2 flex justify-end">
             <button type="submit" className="btn-primary" disabled={saveMut.isPending}>
