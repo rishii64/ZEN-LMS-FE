@@ -29,7 +29,11 @@ import {
   Layers,
   Video,
   Loader2,
-  Ban
+  Ban,
+  Bell,
+  ChevronLeft,
+  ChevronRight,
+  Download
 } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuthContext } from '../../hooks/useAuthContext.js';
@@ -3186,6 +3190,9 @@ export function EnrollmentsSessionsPage() {
   const { formatDateTime } = useI18n();
 
   const [statusTab, setStatusTab] = useState('all');
+  const [sessionView, setSessionView] = useState('list');
+  const [instructorFilter, setInstructorFilter] = useState('');
+  const [calendarMonth, setCalendarMonth] = useState(() => new Date());
   const [assignForm, setAssignForm] = useState({
     courseId: '',
     offeringId: '',
@@ -3409,6 +3416,35 @@ export function EnrollmentsSessionsPage() {
     onError: (err) => addToast({ title: 'Attendance error', message: err.message, type: 'error' })
   });
 
+  const dispatchRemindersMut = useMutation({
+    mutationFn: () => api.post('/engagement/reminders/dispatch', {}),
+    onSuccess: (res) => {
+      const d = res.data || {};
+      qc.invalidateQueries({ queryKey: ['notifications'] });
+      addToast({
+        title: 'Reminders dispatched',
+        message: `Sent ${d.totalSent ?? 0} reminder(s) (${d.sessionReminders ?? 0} session, ${d.dueReminders ?? 0} due/overdue, ${d.certificateReminders ?? 0} cert expiry).`,
+        type: 'success'
+      });
+    },
+    onError: (err) => addToast({ title: 'Reminder failed', message: err.message, type: 'error' })
+  });
+
+  const downloadIcs = async (sess) => {
+    try {
+      const res = await api.download(`/enrollments/sessions/${sess.id}/ics`);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `session-${sess.id.slice(0, 8)}.ics`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      addToast({ title: 'Calendar export failed', message: err.message, type: 'error' });
+    }
+  };
+
   if (enrQ.isLoading) return <LoadingSkeleton rows={6} />;
 
   const departments = hierarchyQ.data?.departments || [];
@@ -3434,11 +3470,25 @@ export function EnrollmentsSessionsPage() {
           <h1 className="text-2xl font-bold">Enrollments, Cohorts & Live Sessions</h1>
           <p className="text-sm text-slate-500">Assign courses to individuals, groups, departments, or locations, manage cohorts, approvals, waitlists, and attendance.</p>
         </div>
-        {hasPermission('courses', 'edit') && (
-          <button type="button" className="btn-primary" onClick={() => setOfferingOpen(true)}>
-            <Plus className="w-4 h-4" /> New Cohort / Batch
-          </button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {(canAssignLearning || hasPermission('courses', 'edit')) && (
+            <button
+              type="button"
+              disabled={dispatchRemindersMut.isPending}
+              className="btn-secondary"
+              onClick={() => dispatchRemindersMut.mutate()}
+              title="Dispatch upcoming session, due-date, and expiry reminders now"
+            >
+              <Bell className="w-4 h-4" />
+              {dispatchRemindersMut.isPending ? 'Sending...' : 'Send Reminders'}
+            </button>
+          )}
+          {hasPermission('courses', 'edit') && (
+            <button type="button" className="btn-primary" onClick={() => setOfferingOpen(true)}>
+              <Plus className="w-4 h-4" /> New Cohort / Batch
+            </button>
+          )}
+        </div>
       </div>
 
       {canAssignLearning && (
@@ -3865,7 +3915,42 @@ export function EnrollmentsSessionsPage() {
 
       {/* Live & Classroom Training Calendar + Attendance */}
       <div className="card p-5 space-y-4">
-        <h3 className="text-sm font-bold flex items-center gap-2"><Calendar className="w-4 h-4 text-brand" /> Live & Classroom Training Calendar</h3>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h3 className="text-sm font-bold flex items-center gap-2">
+            <Calendar className="w-4 h-4 text-brand" /> Live & Classroom Training Calendar
+          </h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Filter sessions by instructor"
+              className="input-field py-1 text-xs w-48"
+              value={instructorFilter}
+              onChange={(e) => setInstructorFilter(e.target.value)}
+            >
+              <option value="">All Instructors</option>
+              {users.map((u) => (
+                <option key={u.membership_id} value={u.membership_id}>
+                  {u.full_name}
+                </option>
+              ))}
+            </select>
+            <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 p-0.5 bg-white dark:bg-slate-900 text-xs">
+              <button
+                type="button"
+                onClick={() => setSessionView('list')}
+                className={`px-2.5 py-1 rounded-md font-semibold ${sessionView === 'list' ? 'bg-brand text-white' : 'text-slate-600 dark:text-slate-300'}`}
+              >
+                List
+              </button>
+              <button
+                type="button"
+                onClick={() => setSessionView('calendar')}
+                className={`px-2.5 py-1 rounded-md font-semibold ${sessionView === 'calendar' ? 'bg-brand text-white' : 'text-slate-600 dark:text-slate-300'}`}
+              >
+                Calendar
+              </button>
+            </div>
+          </div>
+        </div>
         {hasPermission('courses', 'edit') && (
           <form
             onSubmit={(e) => {
@@ -3900,6 +3985,17 @@ export function EnrollmentsSessionsPage() {
               </select>
             </div>
             <div>
+              <label className="block text-xs font-semibold mb-1">Instructor</label>
+              <select
+                className="input-field"
+                value={sessionForm.instructorMembershipId}
+                onChange={(e) => setSessionForm({ ...sessionForm, instructorMembershipId: e.target.value })}
+              >
+                <option value="">Assign myself</option>
+                {users.map((u) => <option key={u.membership_id} value={u.membership_id}>{u.full_name}</option>)}
+              </select>
+            </div>
+            <div>
               <label className="block text-xs font-semibold mb-1">Session Type</label>
               <select className="input-field" value={sessionForm.sessionType} onChange={(e) => setSessionForm({ ...sessionForm, sessionType: e.target.value })}>
                 <option value="virtual_live">Virtual Live</option>
@@ -3919,13 +4015,15 @@ export function EnrollmentsSessionsPage() {
               <label className="block text-xs font-semibold mb-1">Classroom / Location</label>
               <input className="input-field" placeholder="e.g. HQ Room 4B" value={sessionForm.locationName} onChange={(e) => setSessionForm({ ...sessionForm, locationName: e.target.value })} />
             </div>
-            <div>
-              <label className="block text-xs font-semibold mb-1">Starts At <span className="text-rose-500">*</span></label>
-              <input type="datetime-local" className="input-field" required value={sessionForm.startsAt} onChange={(e) => setSessionForm({ ...sessionForm, startsAt: e.target.value })} />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold mb-1">Ends At <span className="text-rose-500">*</span></label>
-              <input type="datetime-local" className="input-field" required value={sessionForm.endsAt} onChange={(e) => setSessionForm({ ...sessionForm, endsAt: e.target.value })} />
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-xs font-semibold mb-1">Starts <span className="text-rose-500">*</span></label>
+                <input type="datetime-local" className="input-field" required value={sessionForm.startsAt} onChange={(e) => setSessionForm({ ...sessionForm, startsAt: e.target.value })} />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">Ends <span className="text-rose-500">*</span></label>
+                <input type="datetime-local" className="input-field" required value={sessionForm.endsAt} onChange={(e) => setSessionForm({ ...sessionForm, endsAt: e.target.value })} />
+              </div>
             </div>
             <button type="submit" disabled={sessMut.isPending} className="btn-primary sm:col-span-2 lg:col-span-4">
               {sessMut.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
@@ -3934,97 +4032,209 @@ export function EnrollmentsSessionsPage() {
           </form>
         )}
 
-        <div className="space-y-2 text-xs">
-          {(sessQ.data?.data || []).length === 0 ? (
-            <p className="text-xs text-slate-500">No training sessions scheduled yet.</p>
-          ) : (
-            (sessQ.data?.data || []).map((s) => (
-              <div key={s.id} className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-3">
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="font-semibold text-sm">{s.title} — {s.course_title}</p>
-                    <StatusBadge status={s.is_expired && s.status !== 'completed' ? 'expired' : s.status} />
-                    <span className="px-2 py-0.5 rounded bg-brand-soft text-brand capitalize text-[10px] font-semibold">
-                      {String(s.session_type || 'virtual_live').replace('_', ' ')}
-                    </span>
-                    {s.cohort_name && <span className="px-2 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-[10px]">{s.cohort_name}</span>}
-                  </div>
-                  <p className="text-slate-500 flex flex-wrap items-center gap-3">
-                    <span className="inline-flex items-center gap-1"><Clock className="w-3 h-3" /> {formatDateTime(s.starts_at)} to {formatDateTime(s.ends_at)}</span>
-                    {s.location_name && <span className="inline-flex items-center gap-1"><MapPin className="w-3 h-3" /> {s.location_name}</span>}
-                    {s.instructor_name && <span>Instructor: {s.instructor_name}</span>}
-                    <span>Attendance: {s.attendance_present || 0}/{s.attendance_recorded || 0} present</span>
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {s.meeting_url && (
-                    s.is_expired ? (
-                      <button type="button" disabled className="btn-secondary px-2.5 py-1 text-xs opacity-60 cursor-not-allowed">
-                        <Ban className="w-3.5 h-3.5" /> Ended
-                      </button>
-                    ) : (
-                      <a href={s.meeting_url} target="_blank" rel="noreferrer" className="btn-secondary px-2.5 py-1 text-xs">
-                        <Video className="w-3.5 h-3.5" /> Join
-                      </a>
-                    )
-                  )}
+        {(() => {
+          const allSess = sessQ.data?.data || [];
+          const visibleSessions = instructorFilter
+            ? allSess.filter((s) => s.instructor_membership_id === instructorFilter)
+            : allSess;
+
+          if (sessionView === 'calendar') {
+            const year = calendarMonth.getFullYear();
+            const month = calendarMonth.getMonth();
+            const firstDay = new Date(year, month, 1).getDay();
+            const daysInMonth = new Date(year, month + 1, 0).getDate();
+            const cells = [];
+            for (let i = 0; i < firstDay; i++) cells.push(null);
+            for (let d = 1; d <= daysInMonth; d++) cells.push(d);
+
+            return (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
                   <button
                     type="button"
                     className="btn-secondary px-2.5 py-1 text-xs"
-                    onClick={() => setAttendanceSession(s)}
+                    onClick={() => setCalendarMonth(new Date(year, month - 1, 1))}
                   >
-                    <UserCheck className="w-3.5 h-3.5" /> Attendance
+                    <ChevronLeft className="w-3.5 h-3.5" /> Prev
                   </button>
-                  {hasPermission('courses', 'edit') && (
-                    <button
-                      type="button"
-                      className="btn-secondary p-1.5 text-xs"
-                      onClick={() =>
-                        setEditSession({
-                          id: s.id,
-                          courseId: s.course_id,
-                          offeringId: s.offering_id || '',
-                          title: s.title || '',
-                          sessionType: s.session_type || 'virtual_live',
-                          meetingUrl: s.meeting_url || '',
-                          locationName: s.location_name || '',
-                          startsAt: toDatetimeLocal(s.starts_at),
-                          endsAt: toDatetimeLocal(s.ends_at),
-                          status: s.status || 'scheduled',
-                          rescheduledReason: s.rescheduled_reason || ''
-                        })
-                      }
-                      title="Edit session"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                  {hasPermission('courses', 'edit') && s.status !== 'completed' && (
-                    <button
-                      type="button"
-                      disabled={updateSessMut.isPending && updateSessMut.variables?.id === s.id}
-                      className="btn-secondary px-2.5 py-1 text-xs"
-                      onClick={() => updateSessMut.mutate({ id: s.id, status: 'completed' })}
-                    >
-                      Mark Completed
-                    </button>
-                  )}
-                  {hasPermission('courses', 'edit') && (
-                    <button
-                      type="button"
-                      disabled={deleteSessMut.isPending && deleteSessMut.variables === s.id}
-                      className="btn-secondary p-1.5 text-xs text-rose-600"
-                      onClick={() => deleteSessMut.mutate(s.id)}
-                      title="Delete session"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
+                  <span className="text-sm font-bold">
+                    {calendarMonth.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn-secondary px-2.5 py-1 text-xs"
+                    onClick={() => setCalendarMonth(new Date(year, month + 1, 1))}
+                  >
+                    Next <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <div className="grid grid-cols-7 gap-1.5 text-center text-[11px] font-semibold text-slate-500">
+                  {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
+                    <div key={d} className="py-1">{d}</div>
+                  ))}
+                </div>
+                <div className="grid grid-cols-7 gap-1.5">
+                  {cells.map((day, idx) => {
+                    if (!day) return <div key={`empty-${idx}`} className="min-h-[78px] rounded-xl bg-slate-50/40 dark:bg-slate-900/30" />;
+                    const daySessions = visibleSessions.filter((s) => {
+                      const sd = new Date(s.starts_at);
+                      return sd.getFullYear() === year && sd.getMonth() === month && sd.getDate() === day;
+                    });
+                    return (
+                      <div key={day} className="min-h-[78px] rounded-xl border border-slate-200 dark:border-slate-800 p-1.5 bg-white dark:bg-slate-900 space-y-1">
+                        <span className="text-[11px] font-bold text-slate-500">{day}</span>
+                        {daySessions.map((ds) => (
+                          <button
+                            key={ds.id}
+                            type="button"
+                            onClick={() => {
+                              if (hasPermission('courses', 'edit')) {
+                                setEditSession({
+                                  id: ds.id,
+                                  courseId: ds.course_id,
+                                  offeringId: ds.offering_id || '',
+                                  instructorMembershipId: ds.instructor_membership_id || '',
+                                  title: ds.title || '',
+                                  sessionType: ds.session_type || 'virtual_live',
+                                  meetingUrl: ds.meeting_url || '',
+                                  locationName: ds.location_name || '',
+                                  startsAt: toDatetimeLocal(ds.starts_at),
+                                  endsAt: toDatetimeLocal(ds.ends_at),
+                                  status: ds.status || 'scheduled',
+                                  rescheduledReason: ds.rescheduled_reason || ''
+                                });
+                              } else {
+                                downloadIcs(ds);
+                              }
+                            }}
+                            className={`w-full text-left px-1.5 py-0.5 rounded text-[10px] font-medium truncate block ${
+                              ds.status === 'cancelled'
+                                ? 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 line-through'
+                                : ds.status === 'rescheduled'
+                                  ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
+                                  : 'bg-brand-soft text-brand'
+                            }`}
+                            title={`${ds.title} (${formatDateTime(ds.starts_at)})${ds.instructor_name ? ` · ${ds.instructor_name}` : ''}`}
+                          >
+                            {new Date(ds.starts_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} {ds.title}
+                          </button>
+                        ))}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
-            ))
-          )}
-        </div>
+            );
+          }
+
+          return (
+            <div className="space-y-2 text-xs">
+              {visibleSessions.length === 0 ? (
+                <p className="text-xs text-slate-500">No training sessions scheduled yet.</p>
+              ) : (
+                visibleSessions.map((s) => (
+                  <div key={s.id} className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="font-semibold text-sm">{s.title} — {s.course_title}</p>
+                        <StatusBadge status={s.is_expired && s.status !== 'completed' ? 'expired' : s.status} />
+                        <span className="px-2 py-0.5 rounded bg-brand-soft text-brand capitalize text-[10px] font-semibold">
+                          {String(s.session_type || 'virtual_live').replace('_', ' ')}
+                        </span>
+                        {s.cohort_name && <span className="px-2 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-[10px]">{s.cohort_name}</span>}
+                      </div>
+                      <p className="text-slate-500 flex flex-wrap items-center gap-3">
+                        <span className="inline-flex items-center gap-1"><Clock className="w-3 h-3" /> {formatDateTime(s.starts_at)} to {formatDateTime(s.ends_at)}</span>
+                        {s.location_name && <span className="inline-flex items-center gap-1"><MapPin className="w-3 h-3" /> {s.location_name}</span>}
+                        {s.instructor_name && <span>Instructor: {s.instructor_name}</span>}
+                        <span>Attendance: {s.attendance_present || 0}/{s.attendance_recorded || 0} present</span>
+                      </p>
+                      {s.rescheduled_reason && (
+                        <p className="text-[11px] text-amber-700 dark:text-amber-300">Note: {s.rescheduled_reason}</p>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {s.meeting_url && (
+                        s.is_expired ? (
+                          <button type="button" disabled className="btn-secondary px-2.5 py-1 text-xs opacity-60 cursor-not-allowed">
+                            <Ban className="w-3.5 h-3.5" /> Ended
+                          </button>
+                        ) : (
+                          <a href={s.meeting_url} target="_blank" rel="noreferrer" className="btn-secondary px-2.5 py-1 text-xs">
+                            <Video className="w-3.5 h-3.5" /> Join
+                          </a>
+                        )
+                      )}
+                      <button
+                        type="button"
+                        className="btn-secondary px-2.5 py-1 text-xs"
+                        onClick={() => downloadIcs(s)}
+                        title="Download .ics calendar invite"
+                      >
+                        <Download className="w-3.5 h-3.5" /> .ics
+                      </button>
+                      {(hasPermission('courses', 'edit') || isInstructor) && (
+                        <button
+                          type="button"
+                          className="btn-secondary px-2.5 py-1 text-xs"
+                          onClick={() => setAttendanceSession(s)}
+                        >
+                          <UserCheck className="w-3.5 h-3.5" /> Attendance
+                        </button>
+                      )}
+                      {hasPermission('courses', 'edit') && (
+                        <button
+                          type="button"
+                          className="btn-secondary p-1.5 text-xs"
+                          onClick={() =>
+                            setEditSession({
+                              id: s.id,
+                              courseId: s.course_id,
+                              offeringId: s.offering_id || '',
+                              instructorMembershipId: s.instructor_membership_id || '',
+                              title: s.title || '',
+                              sessionType: s.session_type || 'virtual_live',
+                              meetingUrl: s.meeting_url || '',
+                              locationName: s.location_name || '',
+                              startsAt: toDatetimeLocal(s.starts_at),
+                              endsAt: toDatetimeLocal(s.ends_at),
+                              status: s.status || 'scheduled',
+                              rescheduledReason: s.rescheduled_reason || ''
+                            })
+                          }
+                          title="Edit / Reschedule session"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      {hasPermission('courses', 'edit') && s.status !== 'completed' && (
+                        <button
+                          type="button"
+                          disabled={updateSessMut.isPending && updateSessMut.variables?.id === s.id}
+                          className="btn-secondary px-2.5 py-1 text-xs"
+                          onClick={() => updateSessMut.mutate({ id: s.id, status: 'completed' })}
+                        >
+                          Mark Completed
+                        </button>
+                      )}
+                      {hasPermission('courses', 'edit') && (
+                        <button
+                          type="button"
+                          disabled={deleteSessMut.isPending && deleteSessMut.variables === s.id}
+                          className="btn-secondary p-1.5 text-xs text-rose-600"
+                          onClick={() => deleteSessMut.mutate(s.id)}
+                          title="Delete session"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          );
+        })()}
       </div>
 
       {/* Create Cohort / Offering Modal */}
@@ -4276,6 +4486,7 @@ export function EnrollmentsSessionsPage() {
                 id: editSession.id,
                 title: editSession.title,
                 offeringId: editSession.offeringId || null,
+                instructorMembershipId: editSession.instructorMembershipId || null,
                 sessionType: editSession.sessionType,
                 meetingUrl: editSession.meetingUrl || null,
                 locationName: editSession.locationName || null,
@@ -4290,6 +4501,17 @@ export function EnrollmentsSessionsPage() {
             <div>
               <label className="block text-xs font-semibold mb-1">Session Title <span className="text-rose-500">*</span></label>
               <input className="input-field" required value={editSession.title} onChange={(e) => setEditSession({ ...editSession, title: e.target.value })} />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Instructor</label>
+              <select
+                className="input-field"
+                value={editSession.instructorMembershipId || ''}
+                onChange={(e) => setEditSession({ ...editSession, instructorMembershipId: e.target.value })}
+              >
+                <option value="">Unassigned</option>
+                {users.map((u) => <option key={u.membership_id} value={u.membership_id}>{u.full_name}</option>)}
+              </select>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>

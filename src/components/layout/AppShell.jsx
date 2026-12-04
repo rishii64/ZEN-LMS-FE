@@ -11,6 +11,7 @@ import {
 import { useAuthContext } from '../../hooks/useAuthContext.js';
 import { useAppStore } from '../../stores/useAppStore.js';
 import { getInitials } from '../ui/Primitives.jsx';
+import { GlobalSearchBar } from '../search/GlobalSearchBar.jsx';
 import { api } from '../../api/client.js';
 import {
   LANGUAGE_OPTIONS,
@@ -28,7 +29,6 @@ export function AppShell() {
   const tzOptions = useMemo(() => getTimezoneOptionsWithOffsets(timezone), [timezone]);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
-  const [globalSearch, setGlobalSearch] = useState('');
   const [liveAnnouncements, setLiveAnnouncements] = useState([]);
   const [seenAnnIds, setSeenAnnIds] = useState(() => new Set());
   const [dismissedAnnIds, setDismissedAnnIds] = useState(() => new Set());
@@ -212,6 +212,7 @@ export function AppShell() {
       hasPermission('enrollments', 'view') && { to: '/enrollments', label: t('enrollmentsLive', 'Enrollments & Live'), icon: GraduationCap },
       hasPermission('assessments', 'view') && { to: '/assessments', label: t('assessmentsGrading', 'Assessments & Grading'), icon: ClipboardCheck },
       hasPermission('certificates', 'view') && hasEntitlement('certificates') && { to: '/certificates', label: t('certificatesBadges', 'Certificates & Badges'), icon: Award },
+      !hasPermission('compliance', 'view') && hasEntitlement('compliance') && { to: '/compliance', label: t('policiesCompliance', 'Policies & Compliance'), icon: ShieldCheck },
       { to: '/engagement', label: t('forumsCommunity', 'Forums & Community'), icon: MessageSquare }
     ].filter(Boolean);
 
@@ -440,24 +441,8 @@ export function AppShell() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {/* Global Search (tenant workspace only) */}
-            {!user?.isPlatformAdmin && (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (globalSearch.trim()) navigate(`/courses?search=${encodeURIComponent(globalSearch.trim())}`);
-                }}
-                className="hidden md:block relative w-52 lg:w-60"
-              >
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  value={globalSearch}
-                  onChange={(e) => setGlobalSearch(e.target.value)}
-                  placeholder={`${t('searchPlaceholder', 'Search')} ${terminology.courses.toLowerCase()}...`}
-                  className="input-field pl-9 py-1.5 text-xs"
-                />
-              </form>
-            )}
+            {/* Global Search */}
+            <GlobalSearchBar navGroups={navGroups} user={user} activeOrg={activeOrg} />
 
             {/* Org Switcher when user has multiple memberships */}
             {memberships.length > 1 && (

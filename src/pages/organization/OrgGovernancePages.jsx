@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Plus, Shield, Users, Building, CreditCard, Upload, Palette, RotateCcw,
   Globe, MapPin, Layers, CheckCircle2, Copy, Trash2, Clock, UserPlus, HardDrive,
-  Download, Loader2
+  Download, Loader2, Pencil
 } from 'lucide-react';
 import { api, apiRequest } from '../../api/client.js';
 import { useAuthContext } from '../../hooks/useAuthContext.js';
@@ -54,6 +54,11 @@ export function OrganizationSettingsPage() {
         completionPolicy: {
           require_all_required_lessons: o.completion_policy?.require_all_required_lessons !== false,
           require_assessment_pass: Boolean(o.completion_policy?.require_assessment_pass)
+        },
+        retentionPolicy: {
+          audit_log_days: o.retention_policy?.audit_log_days ?? '',
+          notification_days: o.retention_policy?.notification_days ?? '',
+          learning_event_days: o.retention_policy?.learning_event_days ?? ''
         }
       });
     }
@@ -147,7 +152,15 @@ export function OrganizationSettingsPage() {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            saveMut.mutate({ ...form, logoUrl: form.logoUrl || null });
+            saveMut.mutate({
+              ...form,
+              logoUrl: form.logoUrl || null,
+              retentionPolicy: {
+                audit_log_days: form.retentionPolicy?.audit_log_days ? Number(form.retentionPolicy.audit_log_days) : null,
+                notification_days: form.retentionPolicy?.notification_days ? Number(form.retentionPolicy.notification_days) : null,
+                learning_event_days: form.retentionPolicy?.learning_event_days ? Number(form.retentionPolicy.learning_event_days) : null
+              }
+            });
           }}
           className="card p-6 space-y-5 lg:col-span-2"
         >
@@ -356,6 +369,85 @@ export function OrganizationSettingsPage() {
                 />
                 Require passing assessment(s) to complete course
               </label>
+            </div>
+          </div>
+
+          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">Compliance Data Retention Rules</p>
+                <p className="text-[11px] text-slate-500">
+                  Configure retention windows (days). Enforcement clears read notifications and archived learning events older than threshold.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn-secondary text-xs py-1 px-2.5"
+                onClick={async () => {
+                  try {
+                    const res = await api.post('/compliance/retention/run', {});
+                    addToast({
+                      title: 'Retention enforced',
+                      message: `Removed ${res.data?.notificationsDeleted ?? 0} old notification(s) & ${res.data?.learningEventsDeleted ?? 0} learning event(s).`,
+                      type: 'success'
+                    });
+                  } catch (err) {
+                    addToast({ title: 'Retention failed', message: err.message, type: 'error' });
+                  }
+                }}
+              >
+                Run Retention Cleanup
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+              <div>
+                <label className="block text-[11px] font-semibold mb-1">Audit Log Retention (Days)</label>
+                <input
+                  type="number"
+                  min={30}
+                  placeholder="e.g. 365"
+                  className="input-field text-xs"
+                  value={form.retentionPolicy?.audit_log_days ?? ''}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      retentionPolicy: { ...(form.retentionPolicy || {}), audit_log_days: e.target.value }
+                    })
+                  }
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold mb-1">Read Notifications (Days, min 7)</label>
+                <input
+                  type="number"
+                  min={7}
+                  placeholder="e.g. 90"
+                  className="input-field text-xs"
+                  value={form.retentionPolicy?.notification_days ?? ''}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      retentionPolicy: { ...(form.retentionPolicy || {}), notification_days: e.target.value }
+                    })
+                  }
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold mb-1">Learning Events (Days, min 30)</label>
+                <input
+                  type="number"
+                  min={30}
+                  placeholder="e.g. 365"
+                  className="input-field text-xs"
+                  value={form.retentionPolicy?.learning_event_days ?? ''}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      retentionPolicy: { ...(form.retentionPolicy || {}), learning_event_days: e.target.value }
+                    })
+                  }
+                />
+              </div>
             </div>
           </div>
 
@@ -1060,8 +1152,9 @@ export function UsersDirectoryPage() {
   const [exportingExcel, setExportingExcel] = useState(false);
   const [removeTarget, setRemoveTarget] = useState(null);
   const [roleModalUser, setRoleModalUser] = useState(null);
+  const [editUserTarget, setEditUserTarget] = useState(null);
   const [selectedRoleToAssign, setSelectedRoleToAssign] = useState('');
-  const [form, setForm] = useState({ email: '', fullName: '', password: '', jobTitle: '', departmentId: '', roleId: '', isOrgAdmin: false });
+  const [form, setForm] = useState({ email: '', fullName: '', password: '', jobTitle: '', departmentId: '', managerMembershipId: '', roleId: '', isOrgAdmin: false });
 
   const usersQuery = useQuery({ queryKey: ['org', 'users'], queryFn: () => api.get('/users') });
   const deptsQuery = useQuery({ queryKey: ['org', 'depts'], queryFn: () => api.get('/departments') });
@@ -1103,6 +1196,7 @@ export function UsersDirectoryPage() {
         password: p.password,
         jobTitle: p.jobTitle || undefined,
         departmentId: p.departmentId || null,
+        managerMembershipId: p.managerMembershipId || null,
         roleIds: p.roleId ? [p.roleId] : defaultLearnerRole && !p.isOrgAdmin ? [defaultLearnerRole.id] : [],
         isOrgAdmin: Boolean(p.isOrgAdmin)
       }),
@@ -1110,10 +1204,20 @@ export function UsersDirectoryPage() {
       qc.invalidateQueries({ queryKey: ['org', 'users'] });
       qc.invalidateQueries({ queryKey: ['org', 'roles'] });
       setOpenCreate(false);
-      setForm({ email: '', fullName: '', password: '', jobTitle: '', departmentId: '', roleId: '', isOrgAdmin: false });
+      setForm({ email: '', fullName: '', password: '', jobTitle: '', departmentId: '', managerMembershipId: '', roleId: '', isOrgAdmin: false });
       addToast({ title: 'User created', message: 'Added to organization directory with assigned role.', type: 'success' });
     },
     onError: (err) => addToast({ title: 'Failed', message: err.message, type: 'error' })
+  });
+
+  const updateUserMut = useMutation({
+    mutationFn: ({ id, ...payload }) => api.patch(`/users/${id}`, payload),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['org', 'users'] });
+      setEditUserTarget(null);
+      addToast({ title: 'User updated', message: 'Profile and reporting manager saved.', type: 'success' });
+    },
+    onError: (err) => addToast({ title: 'Update failed', message: err.message, type: 'error' })
   });
 
   const bulkMut = useMutation({
@@ -1198,6 +1302,7 @@ export function UsersDirectoryPage() {
                 password: '',
                 jobTitle: '',
                 departmentId: '',
+                managerMembershipId: '',
                 roleId: defaultLearnerRole?.id || '',
                 isOrgAdmin: false
               });
@@ -1215,6 +1320,7 @@ export function UsersDirectoryPage() {
         columns={[
           { key: 'full_name', label: 'Name', render: (r) => <div><p className="font-semibold">{r.full_name}</p><p className="text-xs text-slate-500">{r.email}</p></div> },
           { key: 'department_name', label: terminology.department, render: (r) => r.department_name || '—' },
+          { key: 'manager_name', label: 'Reporting Manager', render: (r) => r.manager_name || '—' },
           { key: 'job_title', label: 'Title', render: (r) => r.job_title || '—' },
           {
             key: 'roles',
@@ -1239,6 +1345,25 @@ export function UsersDirectoryPage() {
             sortable: false,
             render: (r) => (
               <div className="flex flex-wrap items-center gap-1.5">
+                {hasPermission('users', 'edit') && (
+                  <button
+                    type="button"
+                    className="btn-secondary px-2 py-1 text-xs"
+                    onClick={() =>
+                      setEditUserTarget({
+                        id: r.membership_id,
+                        fullName: r.full_name,
+                        jobTitle: r.job_title || '',
+                        departmentId: r.primary_department_id || '',
+                        managerMembershipId: r.manager_membership_id || '',
+                        status: r.status || 'active'
+                      })
+                    }
+                    title="Edit user details & reporting manager"
+                  >
+                    <Pencil className="w-3.5 h-3.5" /> Edit
+                  </button>
+                )}
                 {hasPermission('roles', 'manage') && (
                   <button
                     type="button"
@@ -1295,6 +1420,15 @@ export function UsersDirectoryPage() {
                 {(deptsQuery.data?.data || []).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
               </select>
             </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Reporting Manager (Optional)</label>
+              <select className="input-field" value={form.managerMembershipId} onChange={(e) => setForm({ ...form, managerMembershipId: e.target.value })}>
+                <option value="">No reporting manager</option>
+                {(usersQuery.data?.data || []).map((u) => (
+                  <option key={u.membership_id} value={u.membership_id}>{u.full_name}</option>
+                ))}
+              </select>
+            </div>
           </div>
           <div>
             <label className="block text-xs font-semibold mb-1">Role <span className="text-rose-500">*</span></label>
@@ -1322,6 +1456,58 @@ export function UsersDirectoryPage() {
             </button>
           </div>
         </form>
+      </Modal>
+
+      <Modal open={Boolean(editUserTarget)} onClose={() => setEditUserTarget(null)} title={`Edit Member — ${editUserTarget?.fullName || ''}`}>
+        {editUserTarget && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              updateUserMut.mutate({
+                id: editUserTarget.id,
+                jobTitle: editUserTarget.jobTitle || null,
+                departmentId: editUserTarget.departmentId || null,
+                managerMembershipId: editUserTarget.managerMembershipId || null,
+                status: editUserTarget.status
+              });
+            }}
+            className="space-y-3.5"
+          >
+            <div>
+              <label className="block text-xs font-semibold mb-1">Job Title</label>
+              <input className="input-field" value={editUserTarget.jobTitle} onChange={(e) => setEditUserTarget({ ...editUserTarget, jobTitle: e.target.value })} />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">{terminology.department}</label>
+              <select className="input-field" value={editUserTarget.departmentId} onChange={(e) => setEditUserTarget({ ...editUserTarget, departmentId: e.target.value })}>
+                <option value="">No {terminology.department}</option>
+                {(deptsQuery.data?.data || []).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Reporting Manager (For Escalations)</label>
+              <select className="input-field" value={editUserTarget.managerMembershipId} onChange={(e) => setEditUserTarget({ ...editUserTarget, managerMembershipId: e.target.value })}>
+                <option value="">No reporting manager</option>
+                {(usersQuery.data?.data || [])
+                  .filter((u) => u.membership_id !== editUserTarget.id)
+                  .map((u) => <option key={u.membership_id} value={u.membership_id}>{u.full_name}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold mb-1">Membership Status</label>
+              <select className="input-field" value={editUserTarget.status} onChange={(e) => setEditUserTarget({ ...editUserTarget, status: e.target.value })}>
+                <option value="active">Active</option>
+                <option value="suspended">Suspended</option>
+              </select>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" className="btn-secondary" onClick={() => setEditUserTarget(null)}>Cancel</button>
+              <button type="submit" disabled={updateUserMut.isPending} className="btn-primary">
+                {updateUserMut.isPending ? 'Saving...' : 'Save Changes'}
+              </button>
+            </div>
+          </form>
+        )}
       </Modal>
 
       <Modal open={openBulk} onClose={() => { setOpenBulk(false); setExcelFile(null); }} title="Import Users from Excel" maxWidth="max-w-2xl">
